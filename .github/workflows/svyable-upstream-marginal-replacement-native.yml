@@ -1,0 +1,80 @@
+name: Native marginal replacement upstream preflight
+on:
+  push:
+    branches: ['ci/upstream-marginal-replacement-native']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-and-kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pin and toolchain
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Native Mathlib build and strict source
+        run: |
+          set -euxo pipefail
+          lake exe cache get Mathlib/MeasureTheory/Measure/Prod.lean Mathlib/MeasureTheory/Measure/Real.lean
+          lake build Mathlib.MeasureTheory.Measure.ComplementMarginalReplacement
+          lake env lean -DwarningAsError=true Mathlib/MeasureTheory/Measure/ComplementMarginalReplacement.lean
+          if grep -nE '\b(sorry|admit|native_decide)\b|^[[:space:]]*axiom ' Mathlib/MeasureTheory/Measure/ComplementMarginalReplacement.lean; then exit 1; fi
+      - name: Actual native minimum and zero-mass controls
+        run: |
+          set -euxo pipefail
+          cat > AuditReplacement.lean <<'LEAN'
+          import Mathlib.MeasureTheory.Measure.ComplementMarginalReplacement
+          open MeasureTheory MeasureTheory.Measure
+          #print axioms MeasureTheory.exists_measure_complement_preserving_replacement
+          noncomputable section
+          example : ∃ ρ : Measure (Bool × Bool), IsFiniteMeasure ρ ∧
+              ρ.map Prod.fst = dirac true ∧ ρ.map Prod.snd = dirac true ∧
+              (∑ z, |ρ.real {z} - (dirac (false, true)).real {z}|) = 2 := by
+            obtain ⟨ρ, hfin, hp, hq, hcost, _⟩ := exists_measure_complement_preserving_replacement
+              (dirac (false, true)) (dirac true) (by simp [measureReal_def])
+            refine ⟨ρ, hfin, hp, ?_, ?_⟩
+            · simpa [Measure.map_dirac' measurable_snd] using hq
+            · rw [hcost, Measure.map_dirac' measurable_fst, Fintype.sum_bool]
+              norm_num [measureReal_def]
+          example (η : Measure (Bool × Bool)) [IsFiniteMeasure η]
+              (hη : η.map Prod.fst = dirac true) :
+              2 ≤ ∑ z, |η.real {z} - (dirac (false, true)).real {z}| := by
+            obtain ⟨_, _, _, _, _, hmin⟩ := exists_measure_complement_preserving_replacement
+              (dirac (false, true)) (dirac true) (by simp [measureReal_def])
+            have h := hmin η hη
+            rw [Measure.map_dirac' measurable_fst, Fintype.sum_bool] at h
+            norm_num [measureReal_def] at h
+            exact h
+          example : ∃ ρ : Measure (Bool × Bool), IsFiniteMeasure ρ ∧
+              ρ.map Prod.fst = 0 ∧ ρ.map Prod.snd = 0 ∧
+              (∑ z, |ρ.real {z} - (0 : Measure (Bool × Bool)).real {z}|) = 0 := by
+            obtain ⟨ρ, hfin, hp, hq, hcost, _⟩ := exists_measure_complement_preserving_replacement
+              (0 : Measure (Bool × Bool)) (0 : Measure Bool) (by simp)
+            exact ⟨ρ, hfin, hp, by simpa using hq, by simpa using hcost⟩
+          LEAN
+          lake env lean -DwarningAsError=true AuditReplacement.lean | tee audit.log
+          python3 - <<'PY'
+          import re
+          rows = re.findall(r"'(MeasureTheory\.[^']+)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)", open('audit.log').read())
+          assert len(rows) == 1, rows
+          for name, ax in rows:
+              assert set(filter(None,map(str.strip,ax.split(',')))) <= {'propext','Classical.choice','Quot.sound'}, (name,ax)
+          print("1 named standard-only audit")
+          PY
+      - name: Fresh export kernel replay
+        run: |
+          set -euxo pipefail
+          lake env leanexport Mathlib.MeasureTheory.Measure.ComplementMarginalReplacement -- MeasureTheory.exists_measure_complement_preserving_replacement > replacement.ndjson
+          lake env leanchecker --from-export replacement.ndjson
+      - name: Native aggregator and text style checks
+        run: |
+          set -euxo pipefail
+          lake exe mk_all --check --lib Mathlib --git
+          lake exe lint-style Mathlib
