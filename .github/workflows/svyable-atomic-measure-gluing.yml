@@ -41,8 +41,8 @@ jobs:
           private def parity (n : ℕ) := n % 2
           example : ∃ ρ : Measure (ℕ × ℕ), ρ.map Prod.fst = μ ∧ ρ.map Prod.snd = ν ∧
               (fun z : ℕ × ℕ ↦ parity z.1) =ᵐ[ρ] (fun z ↦ parity z.2) := by
-            letI : IsFiniteMeasure μ := by unfold μ; infer_instance
-            letI : IsFiniteMeasure ν := by unfold ν; infer_instance
+            have : IsFiniteMeasure μ := by unfold μ; infer_instance
+            have : IsFiniteMeasure ν := by unfold ν; infer_instance
             have hm : Measurable parity := Measurable.of_discrete
             apply (exists_coupling_iff_map_eq_of_countable μ ν hm hm).2
             simp [μ, ν, Measure.map_add _ _ hm, Measure.map_smul _ hm.aemeasurable, parity]
@@ -64,7 +64,9 @@ jobs:
             intro h
             have he := (exists_coupling_iff_map_eq_of_countable (dirac (0 : ℕ)) (dirac 1)
               measurable_id measurable_id).1 h
-            simp at he
+            rw [map_id, map_id] at he
+            have ht := congrArg (fun m : Measure ℕ ↦ m {0}) he
+            simp at ht
           LEAN
           lake env lean -DwarningAsError=true AuditConditionalProduct.lean | tee audit.log
           python3 - <<'PY'
