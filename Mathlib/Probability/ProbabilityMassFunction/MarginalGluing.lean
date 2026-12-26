@@ -5,8 +5,8 @@ Authors: Sven Hardy Benson
 -/
 module
 
-public import Mathlib.Probability.ProbabilityMassFunction.ConditionalProduct
 public import Mathlib.Data.Finset.Pi
+public import Mathlib.Probability.ProbabilityMassFunction.ConditionalProduct
 
 /-!
 # Gluing probability marginals on finite scopes
@@ -28,7 +28,7 @@ noncomputable section
 variable {V : Type*} {A : V → Type*} [DecidableEq V]
 
 private def mergeTuple (S T : Finset V)
-    (uv : ((i : S) → A i) × ((i : T) → A i)) : (i : S ∪ T) → A i :=
+    (uv : ((i : S) → A i) × ((i : T) → A i)) : (i : ↥(S ∪ T)) → A i :=
   fun x ↦ if hx : x.val ∈ S then uv.1 ⟨x.val, hx⟩
     else uv.2 ⟨x.val, (mem_union.1 x.property).resolve_left hx⟩
 
@@ -54,7 +54,7 @@ private theorem mergeTuple_right (S T : Finset V)
 their intersection. -/
 theorem exists_map_restrict₂_union_iff (S T : Finset V)
     (p : PMF ((i : S) → A i)) (q : PMF ((i : T) → A i)) :
-    (∃ r : PMF ((i : S ∪ T) → A i),
+    (∃ r : PMF ((i : ↥(S ∪ T)) → A i),
       r.map (restrict₂ subset_union_left) = p ∧
       r.map (restrict₂ subset_union_right) = q) ↔
       p.map (restrict₂ (π := A) inter_subset_left) =
@@ -138,7 +138,7 @@ private theorem cumulative_separator_agrees (r p : ScopeLaw V A) (L : List (Scop
   have hsep : C ⊆ r.scope ∩ p.scope := by
     intro x hx
     exact mem_inter.2 ⟨(mem_inter.1 hx).1, hrun hx⟩
-  have hm := congrArg (fun d : PMF ((i : r.scope ∩ p.scope) → A i) ↦
+  have hm := congrArg (fun d : PMF ((i : ↥(r.scope ∩ p.scope)) → A i) ↦
     d.map (restrict₂ (π := A) hsep)) he
   rw [map_comp, map_comp] at hm
   change r.law.map (restrict₂ (π := A) (s := C) inter_subset_left) =
