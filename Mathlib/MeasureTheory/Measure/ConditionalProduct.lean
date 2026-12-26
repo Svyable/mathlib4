@@ -10,7 +10,7 @@ public import Mathlib.MeasureTheory.Measure.Prod
 /-!
 # Conditional products over countable separators
 
-Two finite measures with matching pushforwards to a countable space admit a coupling
+Two finite measures with matching pushforwards to a countable space have a coupling
 concentrated on matching fibers. The coupling is the sum of scaled products of fiber
 restrictions. Source spaces need not be discrete; the purely atomic case is included.
 In particular the result does not require a normalized measure or positive mass for every
