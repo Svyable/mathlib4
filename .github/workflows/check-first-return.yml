@@ -1,0 +1,28 @@
+name: Check finite first returns
+on:
+  push:
+    branches: ['ci/finite-first-return-178530d']
+permissions:
+  contents: read
+jobs:
+  first-return:
+    if: github.repository == 'Svyable/mathlib4'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 178530df0791f8d4733b0eee46aca969374702d4
+          persist-credentials: false
+      - name: Verify source revision
+        run: test "$(git rev-parse HEAD)" = "178530df0791f8d4733b0eee46aca969374702d4"
+      - uses: leanprover/lean-action@v1
+        with:
+          auto-config: false
+          build: false
+          test: false
+          lint: false
+          use-mathlib-cache: false
+      - run: lake exe cache get Mathlib/Data/Fintype/BigOperators.lean Mathlib/Dynamics/PeriodicPts/Lemmas.lean
+      - run: lake build Mathlib.Dynamics.FirstReturn
+      - run: lake env leanchecker --verbose Mathlib.Dynamics.FirstReturn
