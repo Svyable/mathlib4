@@ -1,0 +1,50 @@
+name: Finite balanced payoff exact source replay
+on:
+  push:
+    branches: ['ci/finite-balanced-payoff']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 03bcf293652cc1fbe37e121b78f03ff92904ef3b
+      - name: Exact source head and Lean
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "03bcf293652cc1fbe37e121b78f03ff92904ef3b"
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Warning-fatal source build and native PMF controls
+        run: |
+          set -euxo pipefail
+          lake exe cache get Mathlib/MeasureTheory/Integral/Bochner/SumMeasure.lean Mathlib/Algebra/Order/BigOperators/Ring/Finset.lean Mathlib/Probability/ProbabilityMassFunction/Integrals.lean Mathlib/Tactic/Linarith.lean
+          lake build Mathlib.MeasureTheory.Integral.Bochner.FiniteVariation
+          lake env lean -DwarningAsError=true Mathlib/Algebra/Order/BigOperators/Ring/Balanced.lean
+          lake env lean -DwarningAsError=true Mathlib/MeasureTheory/Integral/Bochner/FiniteVariation.lean
+          lake env lean -DwarningAsError=true MathlibTest/FiniteVariation.lean
+          if grep -nE '\b(sorry|admit|native_decide)\b|^[[:space:]]*axiom ' Mathlib/Algebra/Order/BigOperators/Ring/Balanced.lean Mathlib/MeasureTheory/Integral/Bochner/FiniteVariation.lean MathlibTest/FiniteVariation.lean; then exit 1; fi
+          cat > /tmp/FiniteVariationAudit.lean <<'LEAN'
+          import Mathlib.MeasureTheory.Integral.Bochner.FiniteVariation
+          #print axioms Finset.two_mul_abs_sum_mul_le_of_sum_eq_zero
+          #print axioms Finset.two_mul_sum_mul_ite_nonneg_eq_sum_abs_of_sum_eq_zero
+          #print axioms MeasureTheory.abs_integral_sub_integral_le_half_sum_abs_measureReal_singleton_mul
+          #print axioms MeasureTheory.abs_integral_sub_integral_le_half_sum_abs_measureReal_singleton_mul_of_span_le
+          #print axioms MeasureTheory.integral_ite_measureReal_singleton_sub_integral_eq_half_sum_abs
+          LEAN
+          lake env lean -DwarningAsError=true /tmp/FiniteVariationAudit.lean | tee audit.log
+          python3 - <<'PY'
+          import re
+          rows=re.findall(r"'([^']+)' (?:depends on axioms:\s*\[([^\]]*)\]|does not depend on any axioms)",open("audit.log").read())
+          assert len(rows)==5,rows
+          for n,a in rows:
+              assert set(filter(None,map(str.strip,a.split(",")))) <= {"propext","Classical.choice","Quot.sound"},(n,a)
+          PY
+          lake env leanexport Mathlib.MeasureTheory.Integral.Bochner.FiniteVariation -- Finset.two_mul_abs_sum_mul_le_of_sum_eq_zero Finset.two_mul_sum_mul_ite_nonneg_eq_sum_abs_of_sum_eq_zero MeasureTheory.abs_integral_sub_integral_le_half_sum_abs_measureReal_singleton_mul MeasureTheory.abs_integral_sub_integral_le_half_sum_abs_measureReal_singleton_mul_of_span_le MeasureTheory.integral_ite_measureReal_singleton_sub_integral_eq_half_sum_abs > /tmp/finite-variation.jsonl
+          test -s /tmp/finite-variation.jsonl
+          lake env leanchecker --from-export /tmp/finite-variation.jsonl
