@@ -71,7 +71,7 @@ def pathBudget (r : ℕ → ScopeLaw V A) : ℕ → ℝ
   | 0 => 0
   | n + 1 => pathBudget r n + pathEdgeCost (r n) (r (n + 1))
 
-omit [∀ i, Nonempty (A i)] in
+omit [∀ i, Nonempty (A i)] [∀ i, MeasurableSingletonClass (A i)] in
 private theorem cost_comm (r p : ScopeLaw V A) :
     pathEdgeCost r p = pathEdgeCost p r := by
   unfold pathEdgeCost
@@ -105,7 +105,7 @@ private theorem mem_pathRoster (r : ℕ → ScopeLaw V A) (b : ℕ → ℝ)
       subst i
       exact Or.inl rfl
 
-omit [∀ i, Nonempty (A i)] in
+omit [∀ i, Nonempty (A i)] [∀ i, MeasurableSingletonClass (A i)] in
 private theorem pathCertificate (r : ℕ → ScopeLaw V A) (N : ℕ) (b : ℕ → ℝ)
     (hprob : ∀ i ≤ N, IsProbabilityMeasure (r i).law.toMeasure)
     (hinterval : ∀ i j k, i ≤ j → j ≤ k → k ≤ N →
