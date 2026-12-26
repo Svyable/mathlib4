@@ -204,7 +204,6 @@ theorem exists_path_half_total_repair (r : ℕ → ScopeLaw V A) (N : ℕ)
   let w₁ := v.map (restrict₂ (π := A) (le_of_eq hs))
   have hp₁ : IsProbabilityMeasure w₁.toMeasure := by
     dsimp [w₁]
-    rw [FiniteMeasure.toMeasure_map]
     exact (Measure.isProbabilityMeasure_map_iff (measurable_restrict₂ _).aemeasurable).2 hpv
   let I := {i : ℕ // i ≤ N}
   let hS (i : I) : (r i.val).scope ⊆ pathScope r N := fun x hx ↦
@@ -232,7 +231,7 @@ theorem exists_path_half_total_repair (r : ℕ → ScopeLaw V A) (N : ℕ)
     obtain ⟨h, hh⟩ := hv _ _ hm
     simpa only [w₁, f, FiniteMeasure.toMeasure_map, Measure.map_map (measurable_restrict₂ _)
       (measurable_restrict₂ _), restrict₂_comp_restrict₂] using hh
-  letI (i : I) : IsFiniteMeasure (r i.val).law.toMeasure := inferInstance
+  let (i : I) : IsFiniteMeasure (r i.val).law.toMeasure := inferInstance
   obtain ⟨w, hwp, hw⟩ := exists_mixed_marginal_budget w₀.toMeasure w₁.toMeasure f hf
     (fun i ↦ (r i.val).law.toMeasure) (fun i ↦ pathBudget r i.val)
     (fun i ↦ pathBudget r N - pathBudget r i.val) hleft hright

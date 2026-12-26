@@ -32,6 +32,23 @@ jobs:
           open scoped NNReal ENNReal
           #print axioms MeasureTheory.FiniteMeasure.ScopeLaw.exists_path_endpoint_repair
           #print axioms MeasureTheory.FiniteMeasure.ScopeLaw.exists_path_half_total_repair
+          noncomputable section
+          private def pathLaw (i : ℕ) : MeasureTheory.FiniteMeasure.ScopeLaw ℕ (fun _ ↦ Bool) where
+            scope := {i, i + 1}
+            law := { val := Measure.dirac (fun _ ↦ false), property := inferInstance }
+          example : ∃ w : Measure ((i : MeasureTheory.FiniteMeasure.ScopeLaw.pathScope pathLaw 3) → Bool),
+              IsProbabilityMeasure w ∧ ∀ i ≤ 3, ∃ hS : (pathLaw i).scope ⊆
+                MeasureTheory.FiniteMeasure.ScopeLaw.pathScope pathLaw 3,
+              (∑ a, |(w.map (Finset.restrict₂ hS)).real {a} -
+                (pathLaw i).law.toMeasure.real {a}|) / 2 ≤
+                MeasureTheory.FiniteMeasure.ScopeLaw.pathBudget pathLaw 3 / 2 := by
+            apply MeasureTheory.FiniteMeasure.ScopeLaw.exists_path_half_total_repair
+            · intro i hi
+              change IsProbabilityMeasure (Measure.dirac (fun _ : ↥((pathLaw i).scope) ↦ false))
+              infer_instance
+            · intro i j k hij hjk hk x hx
+              simp [pathLaw] at hx ⊢
+              omega
           LEAN
           lake env lean -DwarningAsError=true AuditConditionalProduct.lean | tee audit.log
           python3 - <<'PY'
