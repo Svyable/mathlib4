@@ -24,7 +24,7 @@ jobs:
           set -euxo pipefail
           lake exe cache get Mathlib/MeasureTheory/Measure/TotalVariation/Basic.lean
           lake build Mathlib.MeasureTheory.Measure.TotalVariation.Basic
-          lake env lean -DwarningAsError=true Mathlib/MeasureTheory/Measure/TotalVariation/Basic.lean
+          lake env lean -DwarningAsError=true -Dlinter.mathlibStandardSet=true Mathlib/MeasureTheory/Measure/TotalVariation/Basic.lean
           if grep -nE '\b(sorry|admit|native_decide)\b|^[[:space:]]*axiom ' Mathlib/MeasureTheory/Measure/TotalVariation/Basic.lean; then exit 1; fi
       - name: Native TV normalization tests
         run: |
@@ -39,6 +39,26 @@ jobs:
             norm_num [measureReal_def]
           example : tvDist (0 : Measure Bool) (dirac true) = 1 := by
             rw [tvDist_eq_sum_abs_measureReal_singleton, Fintype.sum_bool]
+            norm_num [measureReal_def]
+          open scoped NNReal
+          -- Finite two-row Dobrushin normalization test.
+          example : tvDist
+              ((3 / 8 : ℝ≥0) • dirac false + (5 / 8 : ℝ≥0) • dirac true)
+              ((5 / 16 : ℝ≥0) • dirac false + (11 / 16 : ℝ≥0) • dirac true) = 1 / 8 := by
+            rw [tvDist_eq_sum_abs_measureReal_singleton, Fintype.sum_bool]
+            norm_num [measureReal_def, smul_apply]
+          example : tvDist
+              ((3 / 8 : ℝ≥0) • dirac false + (5 / 8 : ℝ≥0) • dirac true)
+              ((5 / 16 : ℝ≥0) • dirac false + (11 / 16 : ℝ≥0) • dirac true) / 2 = 1 / 16 := by
+            rw [tvDist_eq_sum_abs_measureReal_singleton, Fintype.sum_bool]
+            norm_num [measureReal_def, smul_apply]
+          -- Span-2 payoff attains raw TV × span / 2.
+          example :
+              |(∫ x : Bool, (if x then (3 : ℝ) else 1) ∂dirac true) -
+                ∫ x : Bool, (if x then (3 : ℝ) else 1) ∂dirac false| =
+                tvDist (dirac true) (dirac false) * (3 - 1) / 2 := by
+            rw [integral_dirac, integral_dirac, tvDist_eq_sum_abs_measureReal_singleton,
+              Fintype.sum_bool]
             norm_num [measureReal_def]
           LEAN
           lake env lean -DwarningAsError=true AuditReplacement.lean | tee audit.log
