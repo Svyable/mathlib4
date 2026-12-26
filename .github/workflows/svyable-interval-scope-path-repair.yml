@@ -39,7 +39,7 @@ jobs:
           example : ∃ w : Measure ((i : MeasureTheory.FiniteMeasure.ScopeLaw.pathScope pathLaw 3) → Bool),
               IsProbabilityMeasure w ∧ ∀ i ≤ 3, ∃ hS : (pathLaw i).scope ⊆
                 MeasureTheory.FiniteMeasure.ScopeLaw.pathScope pathLaw 3,
-              (∑ a, |(w.map (Finset.restrict₂ hS)).real {a} -
+              (∑ a, |(w.map (Finset.restrict₂ (π := fun _ : ℕ ↦ Bool) hS)).real {a} -
                 (pathLaw i).law.toMeasure.real {a}|) / 2 ≤
                 MeasureTheory.FiniteMeasure.ScopeLaw.pathBudget pathLaw 3 / 2 := by
             apply MeasureTheory.FiniteMeasure.ScopeLaw.exists_path_half_total_repair
