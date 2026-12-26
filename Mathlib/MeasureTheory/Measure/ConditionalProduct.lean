@@ -108,7 +108,7 @@ theorem ae_eq_conditionalProduct (μ : Measure α) (ν : Measure β)
     have he : {z : α × β | f z.1 = g z.2} =
         ⋃ c : γ, (f ⁻¹' {c}) ×ˢ (g ⁻¹' {c}) := by
       ext z
-      simp only [mem_setOf_eq, mem_iUnion, mem_prod, mem_preimage, mem_singleton_iff]
+      simp only [mem_ofPred_eq, mem_iUnion, mem_prod, mem_preimage, mem_singleton_iff]
       constructor
       · intro h
         exact ⟨f z.1, rfl, h.symm⟩
