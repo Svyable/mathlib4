@@ -1,0 +1,45 @@
+name: Minimal balanced Finset lemmas exact source replay
+on:
+  push:
+    branches: ['ci/finset-balanced-payoff-lemmas']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 28a981a4d6136c4d9f8cc8cd4fbe5978b604c667
+      - name: Exact source head and Lean
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "28a981a4d6136c4d9f8cc8cd4fbe5978b604c667"
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Warning-fatal source build and fresh kernel replay
+        run: |
+          set -euxo pipefail
+          lake exe cache get Mathlib/Algebra/BigOperators/Ring/Finset.lean Mathlib/Algebra/Order/AbsoluteValue/Basic.lean Mathlib/Algebra/Order/BigOperators/Group/Finset.lean Mathlib/Algebra/Order/BigOperators/GroupWithZero/Finset.lean Mathlib/Algebra/Order/BigOperators/Ring/Multiset.lean Mathlib/Tactic/Ring.lean
+          lake build Mathlib.Algebra.Order.BigOperators.Ring.Finset
+          lake env lean -DwarningAsError=true Mathlib/Algebra/Order/BigOperators/Ring/Finset.lean
+          git diff --exit-code
+          cat > /tmp/BalancedSumAudit.lean <<'LEAN'
+          import Mathlib.Algebra.Order.BigOperators.Ring.Finset
+          #print axioms Finset.two_mul_abs_sum_mul_le_of_sum_eq_zero
+          #print axioms Finset.two_mul_sum_mul_ite_nonneg_eq_sum_abs_of_sum_eq_zero
+          LEAN
+          lake env lean -DwarningAsError=true /tmp/BalancedSumAudit.lean | tee audit.log
+          python3 - <<'PY'
+          import re
+          rows=re.findall(r"'([^']+)' (?:depends on axioms:\s*\[([^\]]*)\]|does not depend on any axioms)",open("audit.log").read())
+          assert len(rows)==2,rows
+          for n,a in rows:
+              assert set(filter(None,map(str.strip,a.split(",")))) <= {"propext","Classical.choice","Quot.sound"},(n,a)
+          PY
+          lake env leanexport Mathlib.Algebra.Order.BigOperators.Ring.Finset -- Finset.two_mul_abs_sum_mul_le_of_sum_eq_zero Finset.two_mul_sum_mul_ite_nonneg_eq_sum_abs_of_sum_eq_zero > /tmp/balanced-sum.jsonl
+          test -s /tmp/balanced-sum.jsonl
+          lake env leanchecker --from-export /tmp/balanced-sum.jsonl
