@@ -246,8 +246,8 @@ theorem exists_map_restrict₂_union_repair (S T : Finset V)
       r.map (Finset.restrict₂ subset_union_left) = p ∧
       (∑ a, |(r.map (Finset.restrict₂ (π := A) (s := T) subset_union_right)).toMeasure.real {a} -
         q.toMeasure.real {a}|) =
-        ∑ b, |
-          (p.map (Finset.restrict₂ (π := A) (s := S ∩ T) inter_subset_left)).toMeasure.real {b} -
+        ∑ b, |(p.map (Finset.restrict₂ (π := A)
+            (s := S ∩ T) inter_subset_left)).toMeasure.real {b} -
           (q.map (Finset.restrict₂ (π := A)
             (s := S ∩ T) inter_subset_right)).toMeasure.real {b}| := by
   let f := Finset.restrict₂ (π := A) (s := S ∩ T) (t := T) inter_subset_right
