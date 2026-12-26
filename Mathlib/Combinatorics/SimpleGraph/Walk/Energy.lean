@@ -5,8 +5,9 @@ Authors: Sven Hardy Benson
 -/
 module
 
-public import Mathlib.Combinatorics.SimpleGraph.Walk.Basic
 public import Mathlib.Algebra.BigOperators.Fin
+public import Mathlib.Algebra.Order.Field.Basic
+public import Mathlib.Combinatorics.SimpleGraph.Walk.Basic
 
 /-!
 # Energy along a graph walk

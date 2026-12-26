@@ -22,13 +22,14 @@ jobs:
       - name: Focused build and warning-fatal proof
         run: |
           set -euxo pipefail
-          lake exe cache get Mathlib/Combinatorics/SimpleGraph/Walk/Basic.lean Mathlib/Algebra/BigOperators/Fin.lean Mathlib/Tactic/NormNum.lean
+          lake exe cache get Mathlib/Combinatorics/SimpleGraph/Walk/Basic.lean Mathlib/Algebra/BigOperators/Fin.lean Mathlib/Tactic/NormNum.lean Mathlib/Algebra/Order/Field/Basic.lean Mathlib/Data/Real/Basic.lean
           lake build Mathlib.Combinatorics.SimpleGraph.Walk.Energy
           lake env lean -DwarningAsError=true Mathlib/Combinatorics/SimpleGraph/Walk/Energy.lean
           ! grep -nE '\b(sorry|admit|native_decide)\b|^[[:space:]]*axiom ' Mathlib/Combinatorics/SimpleGraph/Walk/Energy.lean
           cat > AuditWalkEnergy.lean <<'LEAN'
           import Mathlib.Combinatorics.SimpleGraph.Walk.Energy
           import Mathlib.Tactic.NormNum
+          import Mathlib.Data.Real.Basic
           open SimpleGraph
           #print axioms SimpleGraph.Walk.sum_darts_sub_eq
           #print axioms SimpleGraph.Walk.sq_sub_le_sum_inv_mul_sum_mul_sq
