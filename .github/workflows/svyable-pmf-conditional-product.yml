@@ -38,14 +38,14 @@ jobs:
           #print axioms PMF.eq_of_mem_support_conditionalProduct
           #print axioms PMF.exists_coupling_iff_map_eq
           example :
-              conditionalProduct (pure (0 : ℕ)) (pure 0) id id rfl (1, 1) = 0 := by
+              conditionalProduct (PMF.pure (0 : ℕ)) (PMF.pure 0) id id rfl (1, 1) = 0 := by
             rw [conditionalProduct_apply]
             simp
           example : ¬ ∃ r : PMF (Bool × Bool),
-              r.map Prod.fst = pure false ∧ r.map Prod.snd = pure true ∧
+              r.map Prod.fst = PMF.pure false ∧ r.map Prod.snd = PMF.pure true ∧
                 ∀ ab ∈ r.support, ab.1 = ab.2 := by
             intro h
-            have he := (exists_coupling_iff_map_eq (pure false) (pure true) id id).1 h
+            have he := (exists_coupling_iff_map_eq (PMF.pure false) (PMF.pure true) id id).1 h
             rw [map_id, map_id] at he
             have hz := congrArg (fun p : PMF Bool ↦ p false) he
             simp at hz
