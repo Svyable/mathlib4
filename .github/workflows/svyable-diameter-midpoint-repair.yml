@@ -1,0 +1,83 @@
+name: Svyable diameter midpoint repair replay
+on:
+  push:
+    branches: ['ci/diameter-midpoint-repair']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-and-kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Exact head and Lean toolchain
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Focused source and support controls
+        run: |
+          set -euxo pipefail
+          lake exe cache get Mathlib/MeasureTheory/Measure/FiniteMeasure.lean Mathlib/MeasureTheory/Integral/Bochner/SumMeasure.lean Mathlib/Algebra/Order/BigOperators/Ring/Finset.lean
+          lake build Mathlib.MeasureTheory.Measure.DiameterMidpointRepair
+          lake env lean -DwarningAsError=true Mathlib/MeasureTheory/Measure/DiameterMidpointRepair.lean
+          if grep -nE '\b(sorry|admit|native_decide)\b|^[[:space:]]*axiom ' Mathlib/MeasureTheory/Measure/DiameterMidpointRepair.lean; then exit 1; fi
+          cat > AuditConditionalProduct.lean <<'LEAN'
+          import Mathlib.MeasureTheory.Measure.DiameterMidpointRepair
+          open MeasureTheory MeasureTheory.Measure Finset Set
+          open scoped NNReal ENNReal
+          #print axioms MeasureTheory.isProbabilityMeasure_convex_mix
+          #print axioms MeasureTheory.sum_abs_measureReal_singleton_convex_mix_le
+          #print axioms MeasureTheory.exists_mixed_marginal_budget
+          #print axioms MeasureTheory.diameter_midpoint_budget_le
+          #print axioms MeasureTheory.exists_joint_diameter_midpoint_budget
+          noncomputable section
+          private def bern (t : ℝ≥0) : Measure Bool := (1 - t) • dirac false + t • dirac true
+          private theorem bern_atom (t : ℝ≥0) (ht : t ≤ 1) (b : Bool) :
+              (bern t).real {b} = if b then (t : ℝ) else 1 - t := by
+            rw [bern, measureReal_add_apply]
+            cases b <;> simp [measureReal_def, smul_apply, ENNReal.toReal_smul, NNReal.smul_def,
+              smul_eq_mul, NNReal.coe_sub ht]
+          example :
+              (∑ a, |(bern (3 / 8)).real {a} - (bern 0).real {a}|) / 2 = 3 / 8 ∧
+              (∑ a, |(bern (3 / 8)).real {a} - (bern (1 / 4)).real {a}|) / 2 = 1 / 8 ∧
+              (∑ a, |(bern (3 / 8)).real {a} - (bern (1 / 2)).real {a}|) / 2 = 1 / 8 ∧
+              (∑ a, |(bern (3 / 8)).real {a} - (bern (3 / 4)).real {a}|) / 2 = 3 / 8 := by
+            norm_num [Fintype.sum_bool, bern_atom]
+          example (ρ : Measure Bool) [IsFiniteMeasure ρ] :
+              (3 : ℝ) / 8 ≤ max ((∑ a, |ρ.real {a} - (bern 0).real {a}|) / 2)
+                ((∑ a, |ρ.real {a} - (bern (3 / 4)).real {a}|) / 2) := by
+            have hD : (∑ a, |(bern 0).real {a} - (bern (3 / 4)).real {a}|) = 3 / 2 := by
+              norm_num [Fintype.sum_bool, bern_atom]
+            have ht : (∑ a, |(bern 0).real {a} - (bern (3 / 4)).real {a}|) ≤
+                (∑ a, |ρ.real {a} - (bern 0).real {a}|) +
+                  ∑ a, |ρ.real {a} - (bern (3 / 4)).real {a}| := by
+              rw [← sum_add_distrib]
+              apply sum_le_sum
+              intro a _
+              rw [abs_sub_comm (ρ.real {a}) ((bern 0).real {a})]
+              exact abs_sub_le _ _ _
+            linarith only [hD, ht, le_max_left ((∑ a, |ρ.real {a} - (bern 0).real {a}|) / 2)
+              ((∑ a, |ρ.real {a} - (bern (3 / 4)).real {a}|) / 2),
+              le_max_right ((∑ a, |ρ.real {a} - (bern 0).real {a}|) / 2)
+              ((∑ a, |ρ.real {a} - (bern (3 / 4)).real {a}|) / 2)]
+          LEAN
+          lake env lean -DwarningAsError=true AuditConditionalProduct.lean | tee audit.log
+          python3 - <<'PY'
+          import re
+          rows = re.findall(r"'(MeasureTheory\.[^']+)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)", open('audit.log').read())
+          assert len(rows) == 5, rows
+          for name, ax in rows:
+              assert set(filter(None,map(str.strip,ax.split(',')))) <= {'propext','Classical.choice','Quot.sound'}, (name,ax)
+          print("5 named standard-only audits")
+          PY
+      - name: Fresh kernel replay
+        run: |
+          set -euo pipefail
+          lake env leanexport Mathlib.MeasureTheory.Measure.DiameterMidpointRepair -- \
+            MeasureTheory.isProbabilityMeasure_convex_mix MeasureTheory.sum_abs_measureReal_singleton_convex_mix_le MeasureTheory.exists_mixed_marginal_budget MeasureTheory.diameter_midpoint_budget_le MeasureTheory.exists_joint_diameter_midpoint_budget > conditional-product.ndjson
+          lake env leanchecker --from-export conditional-product.ndjson
