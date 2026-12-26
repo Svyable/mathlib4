@@ -1,4 +1,4 @@
-name: Svyable diameter midpoint repair replay
+name: Svyable actual interval-scope path repair replay
 on:
   push:
     branches: ['ci/interval-scope-path-repair']
@@ -31,19 +31,20 @@ jobs:
           open MeasureTheory MeasureTheory.Measure Finset Set
           open scoped NNReal ENNReal
           #print axioms MeasureTheory.FiniteMeasure.ScopeLaw.exists_path_endpoint_repair
+          #print axioms MeasureTheory.FiniteMeasure.ScopeLaw.exists_path_half_total_repair
           LEAN
           lake env lean -DwarningAsError=true AuditConditionalProduct.lean | tee audit.log
           python3 - <<'PY'
           import re
           rows = re.findall(r"'(MeasureTheory\.[^']+)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)", open('audit.log').read())
-          assert len(rows) == 1, rows
+          assert len(rows) == 2, rows
           for name, ax in rows:
               assert set(filter(None,map(str.strip,ax.split(',')))) <= {'propext','Classical.choice','Quot.sound'}, (name,ax)
-          print("1 named standard-only audit")
+          print("2 named standard-only audits")
           PY
       - name: Fresh kernel replay
         run: |
           set -euo pipefail
           lake env leanexport Mathlib.MeasureTheory.Measure.PathRepair -- \
-            MeasureTheory.FiniteMeasure.ScopeLaw.exists_path_endpoint_repair > conditional-product.ndjson
+            MeasureTheory.FiniteMeasure.ScopeLaw.exists_path_endpoint_repair MeasureTheory.FiniteMeasure.ScopeLaw.exists_path_half_total_repair > conditional-product.ndjson
           lake env leanchecker --from-export conditional-product.ndjson
