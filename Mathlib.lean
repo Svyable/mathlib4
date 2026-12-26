@@ -5941,6 +5941,7 @@ public import Mathlib.MeasureTheory.Measure.Restrict
 public import Mathlib.MeasureTheory.Measure.SeparableMeasure
 public import Mathlib.MeasureTheory.Measure.SeparatorRepair
 import Mathlib.MeasureTheory.Measure.ComplementMarginalReplacement
+import Mathlib.MeasureTheory.Measure.DisjointScopeRepair
 public import Mathlib.MeasureTheory.Measure.Stieltjes
 public import Mathlib.MeasureTheory.Measure.Sub
 public import Mathlib.MeasureTheory.Measure.SubFinite
