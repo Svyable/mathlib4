@@ -37,19 +37,21 @@ private theorem measurable_mergeTuple (S T : Finset V) :
   apply Measurable.of_eval
   intro x
   by_cases hx : x.val ∈ S
-  · simpa only [mergeTuple, dif_pos hx] using
+  · simpa [mergeTuple, hx, Function.comp_def] using
       (measurable_pi_apply ⟨x.val, hx⟩).comp
         (measurable_fst : Measurable (Prod.fst : ((i : S) → A i) × ((i : T) → A i) → _))
-  · simpa only [mergeTuple, dif_neg hx] using
+  · simpa [mergeTuple, hx, Function.comp_def] using
       (measurable_pi_apply ⟨x.val, (mem_union.1 x.property).resolve_left hx⟩).comp
         (measurable_snd : Measurable (Prod.snd : ((i : S) → A i) × ((i : T) → A i) → _))
 
+omit [∀ i, MeasurableSpace (A i)] in
 private theorem mergeTuple_left (S T : Finset V)
     (uv : ((i : S) → A i) × ((i : T) → A i)) :
     restrict₂ subset_union_left (mergeTuple S T uv) = uv.1 := by
   funext x
   simp [restrict₂, mergeTuple, x.property]
 
+omit [∀ i, MeasurableSpace (A i)] in
 private theorem mergeTuple_right (S T : Finset V)
     (uv : ((i : S) → A i) × ((i : T) → A i))
     (h : restrict₂ (π := A) (s := S ∩ T) inter_subset_left uv.1 =
@@ -62,6 +64,7 @@ private theorem mergeTuple_right (S T : Finset V)
     exact congrFun h ⟨x.val, mem_inter.2 ⟨hx, x.property⟩⟩
   · rfl
 
+omit [DecidableEq V] in
 private theorem map_restrict₂_restrict₂ {S T U : Finset V}
     (μ : FiniteMeasure ((i : U) → A i)) (hST : S ⊆ T) (hTU : T ⊆ U) :
     (μ.map (restrict₂ hTU)).map (restrict₂ hST) = μ.map (restrict₂ (hST.trans hTU)) := by
@@ -116,8 +119,6 @@ structure ScopeLaw (V : Type*) (A : V → Type*) [∀ i, MeasurableSpace (A i)] 
   law : FiniteMeasure ((i : scope) → A i)
 
 namespace ScopeLaw
-
-variable [∀ i, Countable (A i)] [∀ i, MeasurableSingletonClass (A i)]
 
 /-- The cumulative scope of a list of local laws. -/
 def unionScopes : List (ScopeLaw V A) → Finset V
@@ -181,6 +182,8 @@ private theorem cumulative_separator_agrees (r p : ScopeLaw V A) (L : List (Scop
     p.law.map (restrict₂ (π := A) hrun) at hm
   rw [← hq p hp, map_restrict₂_restrict₂] at hm
   exact hm
+
+variable [∀ i, Countable (A i)] [∀ i, MeasurableSingletonClass (A i)]
 
 /-- All laws of a running-intersection order are exact marginals of one joint finite measure on
 the actual cumulative scope. No common positivity or finite-coordinate-carrier hypothesis
