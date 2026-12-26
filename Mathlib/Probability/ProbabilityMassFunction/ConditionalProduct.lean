@@ -17,7 +17,7 @@ constructs this coupling, with zero mass on null fibers.
 
 public section
 
-open scoped ENNReal Classical
+open scoped ENNReal
 open CompleteLattice
 
 namespace PMF
@@ -44,6 +44,7 @@ theorem le_map_apply (p : PMF α) (f : α → β) (a : α) : p a ≤ (p.map f) (
   rw [map_apply]
   simpa using le_tsum (fun b ↦ if f a = f b then p b else 0) a
 
+open Classical in
 private def condProdWeight (p : PMF α) (q : PMF β) (f : α → γ) (g : β → γ)
     (ab : α × β) : ℝ≥0∞ :=
   if f ab.1 = g ab.2 then p ab.1 * q ab.2 / (p.map f) (f ab.1) else 0
@@ -87,16 +88,19 @@ has the prescribed marginals and is supported on pairs with equal images. -/
 def conditionalProduct (p : PMF α) (q : PMF β) (f : α → γ) (g : β → γ)
     (h : p.map f = q.map g) : PMF (α × β) :=
   ⟨condProdWeight p q f g, summable.hasSum_iff.2 (by
-    rw [tsum_prod]
+    rw [tsum_prod (f := fun a b ↦ condProdWeight p q f g (a, b))]
     simp_rw [condProdWeight_tsum_right p q f g h]
     exact p.tsum_coe)⟩
 
+open Classical in
 /-- The conditional product weights on matching pairs are the product of the original
 weights divided by their common pushforward mass. -/
 theorem conditionalProduct_apply (p : PMF α) (q : PMF β) (f : α → γ) (g : β → γ)
     (h : p.map f = q.map g) (a : α) (b : β) :
     conditionalProduct p q f g h (a, b) =
-      if f a = g b then p a * q b / (p.map f) (f a) else 0 := rfl
+      if f a = g b then p a * q b / (p.map f) (f a) else 0 := by
+  unfold conditionalProduct condProdWeight
+  rfl
 
 @[simp]
 theorem map_fst_conditionalProduct (p : PMF α) (q : PMF β) (f : α → γ) (g : β → γ)
@@ -105,7 +109,8 @@ theorem map_fst_conditionalProduct (p : PMF α) (q : PMF β) (f : α → γ) (g 
   ext a
   calc
     _ = ∑' x : α, ∑' y : β, if a = x then condProdWeight p q f g (x, y) else 0 := by
-      rw [map_apply, tsum_prod]
+      rw [map_apply, tsum_prod (f := fun x y ↦ if a = x then
+        conditionalProduct p q f g h (x, y) else 0)]
       rfl
     _ = ∑' x : α, if a = x then ∑' y : β, condProdWeight p q f g (x, y) else 0 := by
       apply tsum_congr
@@ -134,6 +139,7 @@ theorem map_snd_conditionalProduct (p : PMF α) (q : PMF β) (f : α → γ) (g 
 theorem eq_of_mem_support_conditionalProduct (p : PMF α) (q : PMF β) (f : α → γ)
     (g : β → γ) (h : p.map f = q.map g) {ab : α × β}
     (hab : ab ∈ (conditionalProduct p q f g h).support) : f ab.1 = g ab.2 := by
+  classical
   by_contra he
   exact ((conditionalProduct p q f g h).mem_support_iff ab).1 hab (by
     rcases ab with ⟨a, b⟩
