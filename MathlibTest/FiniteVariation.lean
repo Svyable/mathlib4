@@ -9,6 +9,7 @@ import Mathlib.Probability.ProbabilityMassFunction.Integrals
 /-! The finite payoff estimate applies to the existing PMF API without a new TV distance. -/
 
 open MeasureTheory
+open scoped ENNReal
 
 variable {α : Type*} [Fintype α] [MeasurableSpace α] [MeasurableSingletonClass α]
 
@@ -26,3 +27,15 @@ example (p q : PMF α) :
   have h := integral_ite_measureReal_singleton_sub_integral_eq_half_sum_abs
     p.toMeasure q.toMeasure (by simp)
   simpa [PMF.integral_eq_sum, measureReal_def, PMF.toMeasure_apply_singleton] using h
+
+-- The two-outcome distributions of a computational-basis readout of |0⟩ and |+⟩.
+-- A payoff of 3 on the first outcome and 1 on the second attains the bound.
+example :
+    let p := PMF.pure false
+    let q := PMF.ofFintype (fun _ : Bool ↦ (1 / 2 : ℝ≥0∞)) (by
+      norm_num [Fintype.sum_bool])
+    let f : Bool → ℝ := fun b ↦ if b then 1 else 3
+    |(∑ x, (p x).toReal * f x) - ∑ x, (q x).toReal * f x| = 1 ∧
+      (∑ x, |(p x).toReal - (q x).toReal|) / 2 * 2 = 1 := by
+  dsimp
+  norm_num [Fintype.sum_bool, PMF.pure_apply, PMF.ofFintype_apply, ENNReal.toReal_div]

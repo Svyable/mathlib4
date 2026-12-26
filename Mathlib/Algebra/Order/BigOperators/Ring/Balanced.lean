@@ -39,7 +39,7 @@ lemma two_mul_abs_sum_mul_le_of_sum_eq_zero (s : Finset ι) (w f : ι → R)
       _ = _ := by rw [sum_sub_distrib, ← mul_sum, ← sum_mul, hw, zero_mul, sub_zero]
   calc
     _ = |∑ i ∈ s, w i * (2 * f i - (l + u))| := by
-      rw [hcenter, abs_mul, abs_of_nonneg zero_le_two]
+      rw [hcenter, abs_mul, show |(2 : R)| = 2 from abs_of_nonneg zero_le_two]
     _ ≤ ∑ i ∈ s, |w i * (2 * f i - (l + u))| := abs_sum_le_sum_abs _ _
     _ ≤ ∑ i ∈ s, (u - l) * |w i| := by
       apply sum_le_sum
