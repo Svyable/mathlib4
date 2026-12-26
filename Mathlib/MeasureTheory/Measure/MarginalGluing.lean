@@ -164,6 +164,12 @@ def ExactMarginals (L : List (ScopeLaw V A))
     (q : FiniteMeasure ((i : unionScopes L) → A i)) : Prop :=
   ∀ r (hr : r ∈ L), q.map (restrict₂ (π := A) (scope_subset_union hr)) = r.law
 
+/-- Read an individual restriction from an exact marginal witness. -/
+theorem ExactMarginals.map_eq {L : List (ScopeLaw V A)}
+    {q : FiniteMeasure ((i : unionScopes L) → A i)}
+    (h : ExactMarginals L q) (r : ScopeLaw V A) (hr : r ∈ L) :
+    q.map (restrict₂ (π := A) (scope_subset_union hr)) = r.law := h r hr
+
 private theorem cumulative_separator_agrees (r p : ScopeLaw V A) (L : List (ScopeLaw V A))
     (q : FiniteMeasure ((i : unionScopes L) → A i)) (hq : ExactMarginals L q) (hp : p ∈ L)
     (he : r.law.map (restrict₂ (π := A) (s := r.scope ∩ p.scope) inter_subset_left) =

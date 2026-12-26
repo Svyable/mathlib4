@@ -118,7 +118,8 @@ theorem exists_disjoint_block_replacement
       rw [hc, hblock] at htri
       simp only [List.map_cons, List.sum_cons]
       have hprice : b.discrepancy μ =
-          (∑ x, |b.law.toMeasure.real {x} - (μ.map (restrict₂ b.sub)).toMeasure.real {x}|) / 2 := rfl
+          (∑ x, |b.law.toMeasure.real {x} -
+            (μ.map (restrict₂ b.sub)).toMeasure.real {x}|) / 2 := rfl
       linarith only [htri, hcost, hprice]
 
 end

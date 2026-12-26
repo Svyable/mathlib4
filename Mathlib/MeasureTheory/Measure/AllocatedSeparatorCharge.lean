@@ -105,15 +105,21 @@ theorem exists_joint_allocated_charge
     exists_disjoint_block_replacement r.law (B r) (hd r) (hm r)
   let φ (r : ScopeLaw V A) : ScopeLaw V A := ⟨r.scope, ρ r⟩
   have hs (K : List (ScopeLaw V A)) : unionScopes (K.map φ) = unionScopes K := by
-    induction K with
-    | nil => rfl
-    | cons r K ih => simp only [List.map_cons, unionScopes, ih, φ]
+    ext x
+    rw [mem_unionScopes, mem_unionScopes]
+    constructor
+    · rintro ⟨s, hs, hx⟩
+      obtain ⟨r, hr, rfl⟩ := List.mem_map.1 hs
+      exact ⟨r, hr, hx⟩
+    · rintro ⟨r, hr, hx⟩
+      exact ⟨φ r, List.mem_map_of_mem hr, hx⟩
   have hrun : RunningIntersection (L.map φ) := by
+    clear hprob
     induction horder with
     | nil => exact RunningIntersection.nil
     | singleton r => exact RunningIntersection.singleton (φ r)
     | @insert r p K old parent σ left right running ih =>
-      apply RunningIntersection.insert ih (List.mem_map_of_mem φ parent)
+      apply RunningIntersection.insert ih (List.mem_map_of_mem parent)
       · change (ρ r).map (restrict₂ (π := A) (s := r.scope ∩ p.scope)
           inter_subset_left) = (ρ p).map (restrict₂ (π := A) inter_subset_right)
         exact (hρtargets r _ left).trans (hρtargets p _ right).symm
@@ -123,23 +129,23 @@ theorem exists_joint_allocated_charge
   obtain ⟨w, hw⟩ := exists_exactMarginals (L.map φ) hrun
   refine ⟨unionScopes (L.map φ), hs L, w, ?_, ?_⟩
   · intro hnon
-    obtain ⟨r, hr⟩ := List.exists_mem_of_ne_nil hnon
+    obtain ⟨r, hr⟩ := List.exists_mem_of_ne_nil L hnon
     have hφprob : IsProbabilityMeasure (φ r).law.toMeasure :=
       isProbabilityMeasure_iff_real.2 ((hρmass r).trans
         (isProbabilityMeasure_iff_real.1 (hprob r hr)))
-    have hmap := hw (φ r) (List.mem_map_of_mem φ hr)
+    have hmap := hw.map_eq (φ r) (List.mem_map_of_mem hr)
     have hmapProb : IsProbabilityMeasure
         (w.toMeasure.map (restrict₂ (π := A)
-          (scope_subset_union (List.mem_map_of_mem φ hr)))) := by
+          (scope_subset_union (List.mem_map_of_mem hr)))) := by
       change IsProbabilityMeasure
-        (w.map (restrict₂ (π := A) (scope_subset_union (List.mem_map_of_mem φ hr)))).toMeasure
+        (w.map (restrict₂ (π := A) (scope_subset_union (List.mem_map_of_mem hr)))).toMeasure
       rw [hmap]
       exact hφprob
     exact Measure.isProbabilityMeasure_of_map (measurable_restrict₂ _).aemeasurable
   · intro r hr
-    have hf : φ r ∈ L.map φ := List.mem_map_of_mem φ hr
-    refine ⟨scope_subset_union hf, ?_⟩
-    have he := hw (φ r) hf
+    have hf : φ r ∈ L.map φ := List.mem_map_of_mem hr
+    refine ⟨scope_subset_union (r := φ r) hf, ?_⟩
+    have he := hw.map_eq (φ r) hf
     change w.map (restrict₂ (π := A) (scope_subset_union hf)) = ρ r at he
     rw [he]
     exact hρcost r
