@@ -20,6 +20,46 @@ public section
 
 open Finset
 
+
+open scoped NNReal ENNReal
+
+namespace MeasureTheory
+
+variable {X : Type*} [Fintype X] [MeasurableSpace X]
+
+/-- Exact charge of either endpoint when a shared separator target is a convex mixture
+of the original separator laws. -/
+theorem mixture_separator_exact_charges (μ ν : Measure X)
+    [IsFiniteMeasure μ] [IsFiniteMeasure ν] (c d : ℝ≥0) (h : c + d = 1) :
+    (∑ x, |(c • μ + d • ν : Measure X).real {x} - μ.real {x}|) / 2 =
+        (d : ℝ) * (∑ x, |ν.real {x} - μ.real {x}|) / 2 ∧
+    (∑ x, |(c • μ + d • ν : Measure X).real {x} - ν.real {x}|) / 2 =
+        (c : ℝ) * (∑ x, |ν.real {x} - μ.real {x}|) / 2 := by
+  have hreal : (c : ℝ) + (d : ℝ) = 1 := by exact_mod_cast h
+  have ha (x : X) : (c • μ + d • ν : Measure X).real {x} =
+      (c : ℝ) * μ.real {x} + (d : ℝ) * ν.real {x} := by
+    rw [measureReal_add_apply]
+    simp only [measureReal_def, smul_apply, ENNReal.toReal_smul, NNReal.smul_def, smul_eq_mul]
+  constructor
+  · congr 1
+    rw [mul_sum]
+    apply sum_congr rfl
+    intro x _
+    rw [ha, show (c : ℝ) * μ.real {x} + (d : ℝ) * ν.real {x} - μ.real {x} =
+        (d : ℝ) * (ν.real {x} - μ.real {x}) by
+      linear_combination μ.real {x} * hreal]
+    rw [abs_mul, abs_of_nonneg d.coe_nonneg]
+  · congr 1
+    rw [mul_sum]
+    apply sum_congr rfl
+    intro x _
+    rw [ha, show (c : ℝ) * μ.real {x} + (d : ℝ) * ν.real {x} - ν.real {x} =
+        (c : ℝ) * (μ.real {x} - ν.real {x}) by
+      linear_combination ν.real {x} * hreal]
+    rw [abs_mul, abs_of_nonneg c.coe_nonneg, abs_sub_comm]
+
+end MeasureTheory
+
 namespace MeasureTheory.FiniteMeasure.ScopeLaw
 
 noncomputable section

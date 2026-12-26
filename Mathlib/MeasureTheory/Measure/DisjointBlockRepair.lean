@@ -43,7 +43,7 @@ def BlockLaw.discrepancy (b : BlockLaw (A := A) S)
   (∑ x, |b.law.toMeasure.real {x} -
     (μ.map (restrict₂ b.sub)).toMeasure.real {x}|) / 2
 
-omit [∀ i, Fintype (A i)] [∀ i, MeasurableSingletonClass (A i)] in
+omit [DecidableEq V] [∀ i, Fintype (A i)] [∀ i, MeasurableSingletonClass (A i)] in
 private theorem map_restrict_twice' {S T U : Finset V}
     (μ : FiniteMeasure ((i : U) → A i)) (hST : S ⊆ T) (hTU : T ⊆ U) :
     (μ.map (restrict₂ hTU)).map (restrict₂ hST) = μ.map (restrict₂ (hST.trans hTU)) := by
@@ -52,7 +52,7 @@ private theorem map_restrict_twice' {S T U : Finset V}
   rw [Measure.map_map (measurable_restrict₂ _) (measurable_restrict₂ _),
     restrict₂_comp_restrict₂]
 
-omit [∀ i, Fintype (A i)] [∀ i, MeasurableSingletonClass (A i)] in
+omit [DecidableEq V] [∀ i, Fintype (A i)] [∀ i, MeasurableSingletonClass (A i)] in
 private theorem mass_map_restrict {S T : Finset V}
     (μ : FiniteMeasure ((i : S) → A i)) (hT : T ⊆ S) :
     (μ.map (restrict₂ hT)).toMeasure.real Set.univ = μ.toMeasure.real Set.univ := by
@@ -116,10 +116,10 @@ theorem exists_disjoint_block_replacement
         rw [← sum_add_distrib]
         exact sum_le_sum fun _ _ ↦ abs_sub_le _ _ _
       rw [hc, hblock] at htri
-      simp only [List.map_cons, List.sum_cons, BlockLaw.discrepancy]
-      change _ ≤ b.discrepancy μ + (L.map fun b ↦ b.discrepancy μ).sum
-      unfold BlockLaw.discrepancy
-      linarith only [htri, hcost]
+      simp only [List.map_cons, List.sum_cons]
+      have hprice : b.discrepancy μ =
+          (∑ x, |b.law.toMeasure.real {x} - (μ.map (restrict₂ b.sub)).toMeasure.real {x}|) / 2 := rfl
+      linarith only [htri, hcost, hprice]
 
 end
 

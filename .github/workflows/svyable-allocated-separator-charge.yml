@@ -35,19 +35,39 @@ jobs:
           #print axioms MeasureTheory.FiniteMeasure.ScopeLaw.exists_joint_allocated_charge
           #print axioms MeasureTheory.FiniteMeasure.ScopeLaw.two_leaf_star_minimax
           #print axioms MeasureTheory.FiniteMeasure.ScopeLaw.two_leaf_star_attains
+          #print axioms MeasureTheory.mixture_separator_exact_charges
+          noncomputable section
+          private def centre : Measure (Bool × Bool) :=
+            (1 / 2 : ℝ≥0) • dirac (false, true) + (1 / 2 : ℝ≥0) • dirac (true, false)
+          private def witness : Measure (Bool × Bool) :=
+            (1 / 3 : ℝ≥0) • dirac (false, false) + (1 / 3 : ℝ≥0) • dirac (false, true) +
+              (1 / 3 : ℝ≥0) • dirac (true, false)
+          example : (∑ z, |witness.real {z} - centre.real {z}|) / 2 = 1 / 3 := by
+            rw [Fintype.sum_prod_type]
+            norm_num [Fintype.sum_bool, centre, witness, measureReal_def, smul_apply]
+          example :
+              (∑ x, |(witness.map Prod.fst).real {x} - (dirac false).real {x}|) / 2 = 1 / 3 ∧
+              (∑ y, |(witness.map Prod.snd).real {y} - (dirac false).real {y}|) / 2 = 1 / 3 := by
+            constructor
+            · simp only [witness, Measure.map_add _ _ measurable_fst,
+                Measure.map_smul _ measurable_fst.aemeasurable, Measure.map_dirac' measurable_fst]
+              norm_num [Fintype.sum_bool, measureReal_def, smul_apply]
+            · simp only [witness, Measure.map_add _ _ measurable_snd,
+                Measure.map_smul _ measurable_snd.aemeasurable, Measure.map_dirac' measurable_snd]
+              norm_num [Fintype.sum_bool, measureReal_def, smul_apply]
           LEAN
           lake env lean -DwarningAsError=true AuditConditionalProduct.lean | tee audit.log
           python3 - <<'PY'
           import re
           rows = re.findall(r"'(MeasureTheory\.[^']+)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)", open('audit.log').read())
-          assert len(rows) == 4, rows
+          assert len(rows) == 5, rows
           for name, ax in rows:
               assert set(filter(None,map(str.strip,ax.split(',')))) <= {'propext','Classical.choice','Quot.sound'}, (name,ax)
-          print("4 named standard-only audits")
+          print("5 named standard-only audits")
           PY
       - name: Fresh kernel replay
         run: |
           set -euo pipefail
           lake env leanexport Mathlib.MeasureTheory.Measure.AllocatedSeparatorCharge -- \
-            MeasureTheory.FiniteMeasure.exists_disjoint_block_replacement MeasureTheory.FiniteMeasure.ScopeLaw.exists_joint_allocated_charge MeasureTheory.FiniteMeasure.ScopeLaw.two_leaf_star_minimax MeasureTheory.FiniteMeasure.ScopeLaw.two_leaf_star_attains > conditional-product.ndjson
+            MeasureTheory.FiniteMeasure.exists_disjoint_block_replacement MeasureTheory.FiniteMeasure.ScopeLaw.exists_joint_allocated_charge MeasureTheory.FiniteMeasure.ScopeLaw.two_leaf_star_minimax MeasureTheory.FiniteMeasure.ScopeLaw.two_leaf_star_attains MeasureTheory.mixture_separator_exact_charges > conditional-product.ndjson
           lake env leanchecker --from-export conditional-product.ndjson
