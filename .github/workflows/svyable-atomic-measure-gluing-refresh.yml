@@ -1,0 +1,91 @@
+name: Svyable atomic measure gluing replay
+on:
+  push:
+    branches: ['ci/atomic-measure-gluing-refresh-8c9d7de']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-and-kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Exact head and Lean toolchain
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Focused source and support controls
+        run: |
+          set -euxo pipefail
+          lake exe cache get Mathlib/MeasureTheory/Measure/Prod.lean
+          lake build Mathlib.MeasureTheory.Measure.ConditionalProduct
+          lake env lean -DwarningAsError=true -Dlinter.mathlibStandardSet=true Mathlib/MeasureTheory/Measure/ConditionalProduct.lean
+          if grep -nE '\b(sorry|admit|native_decide)\b|^[[:space:]]*axiom ' Mathlib/MeasureTheory/Measure/ConditionalProduct.lean; then exit 1; fi
+          cat > AuditConditionalProduct.lean <<'LEAN'
+          import Mathlib.MeasureTheory.Measure.ConditionalProduct
+          open MeasureTheory MeasureTheory.Measure Set
+          open scoped ENNReal NNReal
+          #print axioms MeasureTheory.Measure.sum_restrict_preimage_singleton
+          #print axioms MeasureTheory.Measure.map_fst_conditionalProduct
+          #print axioms MeasureTheory.Measure.map_snd_conditionalProduct
+          #print axioms MeasureTheory.Measure.ae_eq_conditionalProduct
+          #print axioms MeasureTheory.Measure.exists_coupling_iff_map_eq_of_countable
+          noncomputable section
+          private def μ : Measure ℕ := (2 : ℝ≥0) • dirac 0 + dirac 1
+          private def ν : Measure ℕ := (2 : ℝ≥0) • dirac 2 + dirac 3
+          private def parity (n : ℕ) := n % 2
+          example : ∃ ρ : Measure (ℕ × ℕ), ρ.map Prod.fst = μ ∧ ρ.map Prod.snd = ν ∧
+              (fun z : ℕ × ℕ ↦ parity z.1) =ᵐ[ρ] (fun z ↦ parity z.2) := by
+            have : IsFiniteMeasure μ := by unfold μ; infer_instance
+            have : IsFiniteMeasure ν := by unfold ν; infer_instance
+            have hm : Measurable parity := Measurable.of_discrete
+            apply (exists_coupling_iff_map_eq_of_countable μ ν hm hm).2
+            simp [μ, ν, Measure.map_add _ _ hm, Measure.map_smul _ hm.aemeasurable, parity]
+          example : conditionalProduct (dirac (0 : ℕ)) (dirac 0) id id
+              ({(1, 1)} : Set (ℕ × ℕ)) = 0 := by
+            let ρ := conditionalProduct (dirac (0 : ℕ)) (dirac 0) id id
+            have h := map_fst_conditionalProduct (dirac (0 : ℕ)) (dirac 0)
+              measurable_id measurable_id rfl
+            have he : ρ (Prod.fst ⁻¹' ({1} : Set ℕ)) = 0 := by
+              rw [← map_apply measurable_fst (measurableSet_singleton _)]
+              change (conditionalProduct (dirac (0 : ℕ)) (dirac 0) id id).map Prod.fst {1} = 0
+              rw [h]
+              simp
+            exact measure_mono_null (by simp : ({(1, 1)} : Set (ℕ × ℕ)) ⊆
+              Prod.fst ⁻¹' ({1} : Set ℕ)) he
+          example : ¬ ∃ ρ : Measure (ℕ × ℕ), ρ.map Prod.fst = dirac 0 ∧
+              ρ.map Prod.snd = dirac 1 ∧
+              (fun z : ℕ × ℕ ↦ z.1) =ᵐ[ρ] (fun z ↦ z.2) := by
+            intro h
+            have he := (exists_coupling_iff_map_eq_of_countable (dirac (0 : ℕ)) (dirac 1)
+              measurable_id measurable_id).1 h
+            rw [map_id, map_id] at he
+            have ht := congrArg (fun m : Measure ℕ ↦ m {0}) he
+            simp at ht
+          LEAN
+          lake env lean -DwarningAsError=true AuditConditionalProduct.lean | tee audit.log
+          python3 - <<'PY'
+          import re
+          rows = re.findall(r"'(MeasureTheory\.Measure\.[^']+)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)", open('audit.log').read())
+          assert len(rows) == 5, rows
+          for name, ax in rows:
+              assert set(filter(None,map(str.strip,ax.split(',')))) <= {'propext','Classical.choice','Quot.sound'}, (name,ax)
+          print("5 named standard-only audits")
+          PY
+      - name: Fresh kernel replay
+        run: |
+          set -euo pipefail
+          lake env leanexport Mathlib.MeasureTheory.Measure.ConditionalProduct -- \
+            MeasureTheory.Measure.sum_restrict_preimage_singleton MeasureTheory.Measure.map_fst_conditionalProduct MeasureTheory.Measure.map_snd_conditionalProduct MeasureTheory.Measure.ae_eq_conditionalProduct MeasureTheory.Measure.exists_coupling_iff_map_eq_of_countable > conditional-product.ndjson
+          lake env leanchecker --from-export conditional-product.ndjson
+
+      - name: Native aggregator and text style checks
+        run: |
+          set -euxo pipefail
+          lake exe mk_all --check --lib Mathlib --git
+          lake exe lint-style Mathlib
