@@ -41,4 +41,6 @@ jobs:
           for n,a in rows:
               assert set(filter(None,map(str.strip,a.split(",")))) <= {"propext","Classical.choice","Quot.sound"},(n,a)
           PY
-          lake env leanchecker --verbose Mathlib.Analysis.Matrix.SignBalance
+          lake env leanexport Mathlib.Analysis.Matrix.SignBalance -- Matrix.IsSignBalanced.l2_opNorm_map_abs_eq Matrix.PosSemidef.isSignBalanced_of_l2_opNorm_map_abs_eq Matrix.PosSemidef.l2_opNorm_map_abs_eq_iff_isSignBalanced > /tmp/sign-balance.jsonl
+          test -s /tmp/sign-balance.jsonl
+          lake env leanchecker --from-export /tmp/sign-balance.jsonl
