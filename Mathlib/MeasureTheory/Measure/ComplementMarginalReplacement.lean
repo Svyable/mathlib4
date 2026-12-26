@@ -176,7 +176,7 @@ theorem exists_measure_complement_preserving_replacement (μ : Measure (X × Y))
   have hmass' : ∑ x, ∑ y, p x y = ∑ x, q x := by
     simp only [p, q]
     rw [← Fintype.sum_prod_type (fun z : X × Y ↦ μ.real {z})]
-    rw [← sum_measureReal_singleton, ← sum_measureReal_singleton]
+    rw [sum_measureReal_singleton, sum_measureReal_singleton]
     simpa using hmass
   obtain ⟨w, hw, hr, hc, he⟩ :=
     exists_balanced_table_replacement p q (fun _ _ ↦ measureReal_nonneg)
