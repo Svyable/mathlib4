@@ -1,0 +1,44 @@
+name: Unified first-return audit
+on:
+  push:
+    branches: ['ci/unified-first-return']
+permissions:
+  contents: read
+jobs:
+  first-return:
+    if: github.repository == 'Svyable/mathlib4'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2edf3f49ab622202475c85736f05cafb93984d61
+          persist-credentials: false
+      - name: Verify source revision
+        run: test "$(git rev-parse HEAD)" = "2edf3f49ab622202475c85736f05cafb93984d61"
+      - uses: leanprover/lean-action@v1
+        with:
+          auto-config: false
+          build: false
+          test: false
+          lint: false
+          use-mathlib-cache: false
+      - run: lake exe cache get Mathlib/Data/Fintype/BigOperators.lean Mathlib/Dynamics/PeriodicPts/Lemmas.lean Mathlib/Algebra/Order/BigOperators/Group/Finset.lean Mathlib/GroupTheory/Perm/Cycle/Basic.lean Mathlib/Data/Fintype/Fin.lean Mathlib/Logic/Equiv/Fin/Rotate.lean
+      - run: lake build Mathlib.GroupTheory.Perm.Cycle.FixedProfile
+      - name: Audit public declarations and replay the kernel
+        run: |
+          set -euo pipefail
+          names="Function.Injective.injective_iterate_sigma Equiv.Perm.firstReturnTimeAlong Equiv.Perm.firstReturnTimeAlong_pos Equiv.Perm.iterate_firstReturnTimeAlong_mem Equiv.Perm.firstReturnTimeAlong_le Equiv.Perm.injective_iterate_firstReturnTimeAlong Equiv.Perm.firstReturn Equiv.Perm.firstReturn_apply Equiv.Perm.sum_firstReturnTimeAlong_le_card Equiv.Perm.exists_pos_return Equiv.Perm.firstReturnTime Equiv.Perm.firstReturnTime_pos Equiv.Perm.firstReturnTime_mem Equiv.Perm.firstReturnTime_le Equiv.Perm.not_mem_of_lt_firstReturnTime Equiv.Perm.firstReturnPerm Equiv.Perm.firstReturnMap Equiv.Perm.firstReturnMap_apply Equiv.Perm.firstReturnMap_injective Equiv.Perm.returnSaturation Equiv.Perm.mem_returnSaturation Equiv.Perm.returnSegmentEquiv Equiv.Perm.sum_firstReturnTime_eq_card_saturation Equiv.Perm.sum_firstReturnTime_le_card Equiv.Perm.sum_firstReturnTime_sub_one_le Equiv.Perm.firstReturnTime_le_card_sub_card_add_one Equiv.Perm.longReturnStarts Equiv.Perm.card_longReturnStarts_mul_le Equiv.Perm.card_longReturnStarts_le Equiv.Perm.ReturnProfileUniverse Equiv.Perm.returnProfilePerm Equiv.Perm.returnProfileStart Equiv.Perm.returnProfileRetained Equiv.Perm.card_returnProfileUniverse Equiv.Perm.card_returnProfileRetained Equiv.Perm.returnProfileEquiv Equiv.Perm.returnProfilePerm_pow_apply Equiv.Perm.finRotate_pow_zero_of_lt Equiv.Perm.finRotate_pow_zero_period Equiv.Perm.firstReturnTime_profile Equiv.Perm.card_returnProfileUniverse_of_sum_le Equiv.Perm.card_longReturnStarts_profile Equiv.Perm.sharpReturnProfile Equiv.Perm.sharpReturnProfile_pos Equiv.Perm.sum_sharpReturnProfile Equiv.Perm.card_filter_sharpReturnProfile Equiv.Perm.sharp_longReturnStarts Equiv.Perm.exists_firstReturnTimeAlong_congr Equiv.Perm.exists_firstReturnTimeAlong_iff Equiv.Perm.exists_firstReturnTime_iff Equiv.Perm.exists_card_longReturnStarts_iff"
+          echo 'import Mathlib.GroupTheory.Perm.Cycle.FixedProfile' > /tmp/Check.lean
+          for n in $names; do echo "#print axioms $n" >> /tmp/Check.lean; done
+          lake env lean /tmp/Check.lean | tee /tmp/audit
+          python3 - <<'PY'
+          import re
+          rows=re.findall(r"'([^']+)' (?:depends on axioms:\s*\[([^\]]*)\]|does not depend on any axioms)",open('/tmp/audit').read())
+          assert len(rows)==51,rows
+          for name, deps in rows:
+              assert set(filter(None,map(str.strip,deps.split(',')))) <= {'propext','Classical.choice','Quot.sound'},name
+          PY
+          lake env leanexport Mathlib.GroupTheory.Perm.Cycle.FixedProfile -- $names > /tmp/unified.export
+          lake env leanchecker --silent --from-export /tmp/unified.export
+          lake check --from-export /tmp/unified.export
