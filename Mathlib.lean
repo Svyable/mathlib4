@@ -5944,6 +5944,7 @@ import Mathlib.MeasureTheory.Measure.ComplementMarginalReplacement
 import Mathlib.MeasureTheory.Measure.DisjointScopeRepair
 import Mathlib.MeasureTheory.Measure.DisjointBlockRepair
 import Mathlib.MeasureTheory.Measure.AllocatedSeparatorCharge
+import Mathlib.MeasureTheory.Measure.TwoLeafStarSharpness
 public import Mathlib.MeasureTheory.Measure.Stieltjes
 public import Mathlib.MeasureTheory.Measure.Sub
 public import Mathlib.MeasureTheory.Measure.SubFinite
