@@ -6,7 +6,7 @@ Authors: Sven Hardy Benson
 module
 
 public import Mathlib.MeasureTheory.Integral.Bochner.SumMeasure
-public import Mathlib.Algebra.Order.BigOperators.Ring.Finset
+public import Mathlib.Algebra.Order.BigOperators.Ring.Balanced
 import Mathlib.Tactic.Linarith
 
 /-!
