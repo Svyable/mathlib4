@@ -13,7 +13,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 5
       - name: Exact pin and Lean
         run: |
           set -euo pipefail
@@ -21,62 +21,27 @@ jobs:
           git diff --exit-code d7415179a27bca831fb2a1cd5d71988a318bb41f HEAD -- Mathlib Mathlib.lean lean-toolchain lakefile.lean lake-manifest.json
           curl --retry 4 --retry-all-errors -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - name: Native imports and declarations only
+      - name: Minimal native reproduction and fresh replay
         run: |
           set -euo pipefail
           lake env lean --version
-          lake exe cache get Mathlib.MeasureTheory.Integral.Bochner.Basic Mathlib.Topology.Order.Compact
+          lake exe cache get Mathlib.Topology.MetricSpace.Pseudo.Defs
           cat > /tmp/MetricPublic.lean <<'LEAN'
           module
           import Mathlib.Topology.MetricSpace.Pseudo.Defs
-          #print axioms PseudoMetricSpace
-          #print axioms PseudoMetricSpace.mk
-          #print axioms PseudoMetricSpace.edist
           #print axioms PseudoMetricSpace.ofDistTopology
-          #print axioms PseudoMetricSpace.toNNDist
-          #print axioms dist_nonneg
-          #print axioms edist_dist
           LEAN
           tail -n +2 /tmp/MetricPublic.lean > /tmp/MetricFull.lean
           lake env lean /tmp/MetricPublic.lean | tee metric-public.log
           lake env lean /tmp/MetricFull.lean | tee metric-full.log
-          cat > /tmp/IntegralPublic.lean <<'LEAN'
-          module
-          import Mathlib.MeasureTheory.Integral.Bochner.Basic
-          #print axioms MeasureTheory.Integrable
-          #print axioms MeasureTheory.integrable_const
-          #print axioms MeasureTheory.Integrable.add
-          #print axioms MeasureTheory.Integrable.const_mul
-          #print axioms MeasureTheory.integral
-          #print axioms MeasureTheory.integral_mono
-          #print axioms MeasureTheory.integral_mono_ae
-          #print axioms MeasureTheory.integral_const
-          #print axioms MeasureTheory.integral_const_mul
-          #print axioms MeasureTheory.integral_eq_zero_iff_of_nonneg
-          #print axioms MeasureTheory.integrable_dirac
-          #print axioms MeasureTheory.integral_dirac
-          LEAN
-          tail -n +2 /tmp/IntegralPublic.lean > /tmp/IntegralFull.lean
-          lake env lean /tmp/IntegralPublic.lean | tee integral-public.log
-          lake env lean /tmp/IntegralFull.lean | tee integral-full.log
-          cat > /tmp/CompactPublic.lean <<'LEAN'
-          module
-          import Mathlib.Topology.Order.Compact
-          #print axioms IsCompact.exists_isMaxOn
-          #print axioms isCompact_Icc
-          #print axioms Continuous.mul
-          #print axioms Continuous.add
-          LEAN
-          tail -n +2 /tmp/CompactPublic.lean > /tmp/CompactFull.lean
-          lake env lean /tmp/CompactPublic.lean | tee compact-public.log
-          lake env lean /tmp/CompactFull.lean | tee compact-full.log
           python3 - <<'PYTHON'
-          import re
-          for stem in ('metric','integral','compact'):
-              def rows(mode):
-                  return dict(re.findall(r"'([^']+)' depends on axioms:\s*\[([^\]]*)\]", open(f'{stem}-{mode}.log').read()))
-              p,f=rows('public'),rows('full')
-              for k in p.keys() & f.keys():
-                  if set(map(str.strip,p[k].split(','))) != set(map(str.strip,f[k].split(','))):
-                      print(f'DIFFERENCE {stem} {k}: {p[k]} vs {f[k]}')
+          p,f=open('metric-public.log').read(),open('metric-full.log').read()
+          assert "dist_nonneg'✝" in p,p
+          assert "[propext, Classical.choice, Quot.sound]" in f,f
+          assert "dist_nonneg'✝" not in f,f
+          print('Native declaration: adding only module changes reported axiom set')
           PYTHON
+          lake env leanexport Mathlib.Topology.MetricSpace.Pseudo.Defs -- PseudoMetricSpace.ofDistTopology > /tmp/metric.export
+          grep -m 5 "dist_nonneg" /tmp/metric.export
+          lake env leanchecker --silent --from-export /tmp/metric.export
+          lake check --from-export /tmp/metric.export
