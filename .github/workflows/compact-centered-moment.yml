@@ -27,27 +27,26 @@ jobs:
           lake exe cache get Mathlib.MeasureTheory.Integral.Bochner.Basic Mathlib.Topology.Order.Compact Mathlib.Tactic.FieldSimp Mathlib.Tactic.Linarith Mathlib.Tactic.NormNum Mathlib.Tactic.Ring
           lake build Mathlib.MeasureTheory.Integral.Bochner.TwoPointMoment
           lake env lean -DwarningAsError=true Mathlib/MeasureTheory/Integral/Bochner/TwoPointMoment.lean
-      - name: Diagnose imported private proof receipt
+      - name: Full-import audit and complete export replay
         run: |
           set -euo pipefail
-          cat > /tmp/MetricPublic.lean <<'LEAN'
-          module
-          import Mathlib.Topology.MetricSpace.Pseudo.Defs
-          #print axioms PseudoMetricSpace.edist
-          #print axioms dist_nonneg
+          cat > /tmp/AuditFull.lean <<'LEAN'
+          import Mathlib.MeasureTheory.Integral.Bochner.TwoPointMoment
+          #print axioms MeasureTheory.CenteredPairBound.exists_affine_majorant
+          #print axioms MeasureTheory.CenteredPairBound.integral_le
+          #print axioms MeasureTheory.integral_eq_affine_bound_iff
+          #print axioms MeasureTheory.integral_eq_one_sided_bound_iff
+          #print axioms MeasureTheory.centeredPairMeasure_one
+          #print axioms MeasureTheory.exists_max_centered_pair
+          #print axioms MeasureTheory.centeredPairMeasure_univ
+          #print axioms MeasureTheory.integrable_centeredPairMeasure
+          #print axioms MeasureTheory.integral_centeredPairMeasure
+          #print axioms MeasureTheory.exists_optimal_centeredPairMeasure
           LEAN
-          lake env lean /tmp/MetricPublic.lean
-          cat > /tmp/MetricFull.lean <<'LEAN'
-          import Mathlib.Topology.MetricSpace.Pseudo.Defs
-          #print axioms PseudoMetricSpace.edist
-          #print axioms dist_nonneg
-          LEAN
-          lake env lean /tmp/MetricFull.lean
-          cp Mathlib/Topology/MetricSpace/Pseudo/Defs.lean /tmp/MetricSource.lean
-          printf '\n#print axioms dist_nonneg\n#print axioms PseudoMetricSpace.edist\n' >> /tmp/MetricSource.lean
-          lake env lean /tmp/MetricSource.lean
-          lake env leanchecker --verbose Mathlib.Topology.MetricSpace.Pseudo.Defs
-          lake env leanchecker --verbose Mathlib.MeasureTheory.Integral.Bochner.TwoPointMoment
+          lake env lean /tmp/AuditFull.lean
+          lake env leanexport Mathlib.MeasureTheory.Integral.Bochner.TwoPointMoment -- MeasureTheory.CenteredPairBound.exists_affine_majorant MeasureTheory.CenteredPairBound.integral_le MeasureTheory.integral_eq_affine_bound_iff MeasureTheory.integral_eq_one_sided_bound_iff MeasureTheory.centeredPairMeasure_one MeasureTheory.exists_max_centered_pair MeasureTheory.centeredPairMeasure_univ MeasureTheory.integrable_centeredPairMeasure MeasureTheory.integral_centeredPairMeasure MeasureTheory.exists_optimal_centeredPairMeasure > /tmp/moment.export
+          lake env leanchecker --silent --from-export /tmp/moment.export
+          lake check --from-export /tmp/moment.export
       - name: Audit and replay
         run: |
           set -euo pipefail
@@ -74,4 +73,4 @@ jobs:
               assert set(filter(None, map(str.strip, deps.split(',')))) <= {'propext','Classical.choice','Quot.sound'}, (n,deps)
           print(f"{len(rows)} standard-only audits verified")
           PYTHON
-          lake env leanchecker --verbose Mathlib.MeasureTheory.Integral.Bochner.TwoPointMoment
+          lake env leanchecker --silent --from-export /tmp/moment.export
