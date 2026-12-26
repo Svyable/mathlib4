@@ -22,7 +22,7 @@ jobs:
       - name: Native Mathlib build and strict source
         run: |
           set -euxo pipefail
-          lake exe cache get Mathlib/MeasureTheory/Measure/Prod.lean Mathlib/MeasureTheory/Measure/Real.lean
+          lake exe cache get Mathlib/MeasureTheory/Measure/Prod.lean Mathlib/MeasureTheory/Measure/Real.lean Mathlib/Algebra/BigOperators/Field.lean
           lake build Mathlib.MeasureTheory.Measure.ComplementMarginalReplacement
           lake env lean -DwarningAsError=true Mathlib/MeasureTheory/Measure/ComplementMarginalReplacement.lean
           if grep -nE '\b(sorry|admit|native_decide)\b|^[[:space:]]*axiom ' Mathlib/MeasureTheory/Measure/ComplementMarginalReplacement.lean; then exit 1; fi
