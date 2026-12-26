@@ -13,11 +13,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: c6f404584eae286a15114747152b59af59038b89
+          ref: 9625d078b20d6b9677270dc6ef9dadce8196c9d8
       - name: Exact source head and Lean
         run: |
           set -euxo pipefail
-          test "$(git rev-parse HEAD)" = "c6f404584eae286a15114747152b59af59038b89"
+          test "$(git rev-parse HEAD)" = "9625d078b20d6b9677270dc6ef9dadce8196c9d8"
           curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: Warning-fatal source build and native PMF controls
