@@ -1,0 +1,95 @@
+name: Svyable focused strong Jensen proof
+on:
+  push:
+    branches: ['research/strong-jensen-gap']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-and-kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exact head and Lean toolchain
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+          curl --retry 5 -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Focused build and warning-fatal proof
+        run: |
+          set -euxo pipefail
+          lake exe cache get Mathlib/Analysis/Convex/Jensen.lean Mathlib/Analysis/Convex/Strong/InnerProductSpace.lean Mathlib/Tactic/Linarith.lean Mathlib/Algebra/BigOperators/Fin.lean Mathlib/Tactic/NormNum.lean
+          lake build Mathlib.Analysis.Convex.Strong.Jensen
+          lake env lean -DwarningAsError=true Mathlib/Analysis/Convex/Strong/Jensen.lean
+          ! grep -nE '\b(sorry|admit|native_decide)\b|^[[:space:]]*axiom ' Mathlib/Analysis/Convex/Strong/Jensen.lean
+          cat > AuditStrongJensen.lean <<'LEAN'
+          import Mathlib.Analysis.Convex.Strong.Jensen
+          import Mathlib.Algebra.BigOperators.Fin
+          import Mathlib.Tactic.NormNum
+          open Finset
+          #print axioms StrongConvexOn.map_sum_le
+          #print axioms StrongConcaveOn.le_map_sum
+          def w (_ : Fin 2) : ℝ := 1 / 2
+          def p (i : Fin 2) : ℝ := if i = 0 then -1 else 3
+          theorem hquad : StrongConvexOn (Set.univ : Set ℝ) 2 (fun x => x^2) := by
+            rw [strongConvexOn_iff_convex]
+            convert convexOn_const (0 : ℝ) (convex_univ : Convex ℝ (Set.univ : Set ℝ)) using 1
+            funext x
+            norm_num [Real.norm_eq_abs, sq_abs]
+          theorem hnegquad : StrongConcaveOn (Set.univ : Set ℝ) 2 (fun x => -(x^2)) := by
+            rw [strongConcaveOn_iff_convex]
+            convert concaveOn_const (0 : ℝ) (convex_univ : Convex ℝ (Set.univ : Set ℝ)) using 1
+            funext x
+            norm_num [Real.norm_eq_abs, sq_abs]
+          example : (2 : ℝ) / 2 * ((∑ i, w i * ‖p i‖^2) - ‖∑ i, w i • p i‖^2) ≤
+              (∑ i, w i * (p i)^2) - (∑ i, w i • p i)^2 :=
+            hquad.map_sum_le (fun i _ => by norm_num [w])
+              (by norm_num [w, Fin.sum_univ_two]) (fun i _ => Set.mem_univ (p i))
+          example : (2 : ℝ) / 2 * ((∑ i, w i * ‖p i‖^2) - ‖∑ i, w i • p i‖^2) ≤
+              -(∑ i, w i • p i)^2 - ∑ i, w i * (-(p i)^2) :=
+            hnegquad.le_map_sum (fun i _ => by norm_num [w])
+              (by norm_num [w, Fin.sum_univ_two]) (fun i _ => Set.mem_univ (p i))
+          example : (2 : ℝ) / 2 * ((∑ i, w i * ‖p i‖^2) - ‖∑ i, w i • p i‖^2) =
+              (∑ i, w i * (p i)^2) - (∑ i, w i • p i)^2 := by
+            norm_num [w, p, Fin.sum_univ_two, smul_eq_mul, Real.norm_eq_abs]
+          example : (2 : ℝ) / 2 * ((∑ i, w i * ‖p i‖^2) - ‖∑ i, w i • p i‖^2) =
+              -(∑ i, w i • p i)^2 - ∑ i, w i * (-(p i)^2) := by
+            norm_num [w, p, Fin.sum_univ_two, smul_eq_mul, Real.norm_eq_abs]
+          def wBad (i : Fin 2) : ℝ := if i = 0 then 2 else -1
+          def pBad (i : Fin 2) : ℝ := if i = 0 then 0 else 1
+          example : ∑ i, wBad i = 1 := by norm_num [wBad, Fin.sum_univ_two]
+          example : StrongConvexOn (Set.univ : Set ℝ) 0 (fun x => x^2) := hquad.mono (by norm_num)
+          example : ¬ (0 : ℝ) / 2 *
+              ((∑ i, wBad i * ‖pBad i‖^2) - ‖∑ i, wBad i • pBad i‖^2) ≤
+                (∑ i, wBad i * (pBad i)^2) - (∑ i, wBad i • pBad i)^2 := by
+            norm_num [wBad, pBad, Fin.sum_univ_two, smul_eq_mul, Real.norm_eq_abs]
+          def wUn (_ : Fin 2) : ℝ := 1
+          def pUn (_ : Fin 2) : ℝ := 0
+          example : StrongConvexOn (Set.univ : Set ℝ) 0 (fun _ => (-1 : ℝ)) := by
+            rw [strongConvexOn_zero]
+            exact convexOn_const _ convex_univ
+          example : ¬ (0 : ℝ) / 2 *
+              ((∑ i, wUn i * ‖pUn i‖^2) - ‖∑ i, wUn i • pUn i‖^2) ≤
+                (∑ i, wUn i * (-1 : ℝ)) - (-1) := by
+            norm_num [wUn, pUn, Fin.sum_univ_two, smul_eq_mul]
+          LEAN
+          lake env lean -DwarningAsError=true AuditStrongJensen.lean | tee audit.log
+          python3 - <<'PY'
+          import re
+          rows = re.findall(r"'(StrongConvexOn\.map_sum_le|StrongConcaveOn\.le_map_sum)' (?:depends on axioms:\s*\[([^\]]*)\]|does not depend on any axioms)", open('audit.log').read())
+          assert len(rows) == 2, rows
+          for name, ax in rows:
+              assert set(filter(None,map(str.strip,ax.split(',')))) <= {'propext','Classical.choice','Quot.sound'}, (name,ax)
+          print("2 named standard-only audits")
+          PY
+      - name: Independent Lean kernel replay
+        run: |
+          set -euxo pipefail
+          lake env leanexport Mathlib.Analysis.Convex.Strong.Jensen -- \
+            StrongConvexOn.map_sum_le StrongConcaveOn.le_map_sum \
+            > strong-jensen.ndjson
+          lake env leanchecker --from-export strong-jensen.ndjson
