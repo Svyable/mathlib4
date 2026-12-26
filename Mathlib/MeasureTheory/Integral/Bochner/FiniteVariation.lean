@@ -5,9 +5,8 @@ Authors: Sven Hardy Benson
 -/
 module
 
-public import Mathlib.MeasureTheory.Integral.Bochner.SumMeasure
 public import Mathlib.Algebra.Order.BigOperators.Ring.Balanced
-import Mathlib.Tactic.Linarith
+public import Mathlib.MeasureTheory.Integral.Bochner.SumMeasure
 
 /-!
 # Payoff differences for finite measures
@@ -61,10 +60,12 @@ lemma abs_integral_sub_integral_le_half_sum_abs_measureReal_singleton_mul_of_spa
   classical
   cases isEmpty_or_nonempty α with
   | inl hi =>
-    letI := hi
+    let _ : IsEmpty α := hi
+    rw [integral_fintype (μ := μ) (f := f) .of_finite,
+      integral_fintype (μ := ν) (f := f) .of_finite]
     simp
   | inr hn =>
-    letI := hn
+    let _ : Nonempty α := hn
     obtain ⟨i, _, hmin⟩ := Finset.exists_min_image Finset.univ f Finset.univ_nonempty
     have hupper (x : α) : f x ≤ f i + d := by
       linarith only [hf x i]
