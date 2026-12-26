@@ -17,7 +17,7 @@ import Mathlib.Tactic.Ring
 
 A bound on all centered mixtures of at most two points is a bound on the
 expectation under every probability measure with the same zero moment.
-On a compact label space, continuous moment and objective functions admit
+On a compact label space, continuous moment and objective functions have
 an attaining centered two-point mixture whenever such a mixture is feasible.
 -/
 
@@ -139,7 +139,7 @@ section Compact
 variable [TopologicalSpace ι] [CompactSpace ι]
 
 /-- A compact label space and continuous moment and objective functions
-admit a maximizing centered pair, provided a centered pair exists. -/
+have a maximizing centered pair, provided a centered pair exists. -/
 lemma exists_max_centered_pair (x y : ι → ℝ) (hx : Continuous x) (hy : Continuous y)
     (feasible : ∃ i j : ι, ∃ t : ℝ, 0 ≤ t ∧ t ≤ 1 ∧
       t * x i + (1 - t) * x j = 0) :
