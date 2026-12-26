@@ -185,8 +185,8 @@ lemma tvDist_eq_sum_abs_measureReal_singleton [Fintype 𝓧] [MeasurableSingleto
     · have hle : μ.restrict {a} ≤ ν.restrict {a} := by
         rw [Measure.restrict_singleton, Measure.restrict_singleton]
         intro s
-        simp only [Measure.smul_apply, smul_eq_mul]
-        exact mul_le_mul_right' h _
+        simp only [smul_apply, smul_eq_mul]
+        gcongr
       rw [tvDist_of_le hle]
       simp only [Measure.real, Measure.restrict_apply_univ]
       rw [abs_of_nonpos (sub_nonpos.mpr (ENNReal.toReal_mono (measure_ne_top ν _) h))]
@@ -194,8 +194,8 @@ lemma tvDist_eq_sum_abs_measureReal_singleton [Fintype 𝓧] [MeasurableSingleto
     · have hle : ν.restrict {a} ≤ μ.restrict {a} := by
         rw [Measure.restrict_singleton, Measure.restrict_singleton]
         intro s
-        simp only [Measure.smul_apply, smul_eq_mul]
-        exact mul_le_mul_right' h _
+        simp only [smul_apply, smul_eq_mul]
+        gcongr
       rw [tvDist_of_ge hle]
       simp only [Measure.real, Measure.restrict_apply_univ]
       rw [abs_of_nonneg (sub_nonneg.mpr (ENNReal.toReal_mono (measure_ne_top μ _) h))]
