@@ -1,0 +1,80 @@
+name: Countable separator native lint repair preflight
+on:
+  push:
+    branches: ['ci/countable-separator-lint-2026-12-26']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-and-kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 4faa4f15d42db0b5739e40a8d079a1a6f51662a9
+          persist-credentials: false
+      - name: Pin and toolchain
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "4faa4f15d42db0b5739e40a8d079a1a6f51662a9"
+          test "$(git hash-object Mathlib/MeasureTheory/Measure/ConditionalProduct.lean)" = "60df99521f6421d16f79fa3b3bf1fe07b71e7c5f"
+          test "$(git hash-object Mathlib.lean)" = "5eb8a2290cadf96c61ebb9da2eac38210da3ad54"
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Native Mathlib target and strict source
+        run: |
+          set -euxo pipefail
+          lake exe cache get Mathlib/MeasureTheory/Measure/ConditionalProduct.lean
+          lake build Mathlib.MeasureTheory.Measure.ConditionalProduct
+          lake env lean -DwarningAsError=true -Dlinter.mathlibStandardSet=true Mathlib/MeasureTheory/Measure/ConditionalProduct.lean
+          if grep -nE '\b(sorry|admit|native_decide)\b|^[[:space:]]*axiom ' Mathlib/MeasureTheory/Measure/ConditionalProduct.lean; then exit 1; fi
+      - name: Native theorem audits and relaxed assumptions check
+        run: |
+          set -euxo pipefail
+          cat > AuditReplacement.lean <<'LEAN'
+          import Mathlib.MeasureTheory.Measure.ConditionalProduct
+          open MeasureTheory MeasureTheory.Measure
+          #print axioms MeasureTheory.Measure.sum_restrict_preimage_singleton
+          #print axioms MeasureTheory.Measure.map_fst_conditionalProduct
+          #print axioms MeasureTheory.Measure.map_snd_conditionalProduct
+          #print axioms MeasureTheory.Measure.ae_eq_conditionalProduct
+          #print axioms MeasureTheory.Measure.exists_coupling_iff_map_eq_of_countable
+          -- These two declarations deliberately need only finiteness of the right measure.
+          example {α β γ : Type*} [MeasurableSpace α] [MeasurableSpace β]
+              [MeasurableSpace γ] [MeasurableSingletonClass γ] [Countable γ]
+              (μ : Measure α) (ν : Measure β) [IsFiniteMeasure ν]
+              {f : α → γ} {g : β → γ} (hf : Measurable f) (hg : Measurable g)
+              (h : μ.map f = ν.map g) :
+              (conditionalProduct μ ν f g).map Prod.snd = ν :=
+            map_snd_conditionalProduct μ ν hf hg h
+          example {α β γ : Type*} [MeasurableSpace α] [MeasurableSpace β]
+              [MeasurableSpace γ] [MeasurableSingletonClass γ] [Countable γ]
+              (μ : Measure α) (ν : Measure β) [IsFiniteMeasure ν]
+              {f : α → γ} {g : β → γ} (hf : Measurable f) (hg : Measurable g) :
+              (fun z : α × β => f z.1) =ᵐ[conditionalProduct μ ν f g] (fun z => g z.2) :=
+            ae_eq_conditionalProduct μ ν hf hg
+          LEAN
+          lake env lean -DwarningAsError=true AuditReplacement.lean | tee audit.log
+          python3 - <<'PY'
+          import re
+          rows = re.findall(r"'(MeasureTheory\.Measure\.[^']+)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)", open('audit.log').read())
+          assert len(rows) == 5, rows
+          for name, ax in rows:
+              assert set(filter(None,map(str.strip,ax.split(',')))) <= {'propext','Classical.choice','Quot.sound'}, (name,ax)
+          print("5 named standard-only audits")
+          PY
+      - name: Fresh export kernel replay
+        run: |
+          set -euxo pipefail
+          lake env leanexport Mathlib.MeasureTheory.Measure.ConditionalProduct -- MeasureTheory.Measure.sum_restrict_preimage_singleton MeasureTheory.Measure.map_fst_conditionalProduct MeasureTheory.Measure.map_snd_conditionalProduct MeasureTheory.Measure.ae_eq_conditionalProduct MeasureTheory.Measure.exists_coupling_iff_map_eq_of_countable > replacement.ndjson
+          lake env leanchecker --from-export replacement.ndjson
+      - name: Native aggregator and style
+        run: |
+          set -euxo pipefail
+          lake exe mk_all --check --lib Mathlib --git
+          lake exe lint-style Mathlib
+      - name: Native module environment linter (actual upstream failure gate)
+        run: |
+          set -euxo pipefail
+          lake exe runLinter Mathlib.MeasureTheory.Measure.ConditionalProduct
