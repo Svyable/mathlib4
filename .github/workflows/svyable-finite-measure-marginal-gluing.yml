@@ -1,0 +1,61 @@
+name: Svyable finite measure marginal gluing replay
+on:
+  push:
+    branches: ['ci/finite-measure-marginal-gluing']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-and-kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Exact head and Lean toolchain
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Focused source and support controls
+        run: |
+          set -euxo pipefail
+          lake exe cache get Mathlib/MeasureTheory/Measure/Prod.lean Mathlib/MeasureTheory/Measure/FiniteMeasure.lean
+          lake build Mathlib.MeasureTheory.Measure.MarginalGluing
+          lake env lean -DwarningAsError=true Mathlib/MeasureTheory/Measure/MarginalGluing.lean
+          if grep -nE '\b(sorry|admit|native_decide)\b|^[[:space:]]*axiom ' Mathlib/MeasureTheory/Measure/MarginalGluing.lean; then exit 1; fi
+          cat > AuditConditionalProduct.lean <<'LEAN'
+          import Mathlib.MeasureTheory.Measure.MarginalGluing
+          open MeasureTheory MeasureTheory.FiniteMeasure Finset
+          #print axioms MeasureTheory.FiniteMeasure.exists_map_restrict₂_union_iff
+          #print axioms MeasureTheory.FiniteMeasure.ScopeLaw.mem_unionScopes
+          #print axioms MeasureTheory.FiniteMeasure.ScopeLaw.scope_subset_union
+          #print axioms MeasureTheory.FiniteMeasure.ScopeLaw.exists_exactMarginals
+          example {V : Type*} [DecidableEq V] (A : V → Type*)
+              [∀ i, MeasurableSpace (A i)] [∀ i, Countable (A i)]
+              [∀ i, MeasurableSingletonClass (A i)] (S T : Finset V)
+              (p : FiniteMeasure ((i : S) → A i)) (q : FiniteMeasure ((i : T) → A i))
+              (h : p.map (Finset.restrict₂ (π := A) (s := S ∩ T) Finset.inter_subset_left) =
+                q.map (Finset.restrict₂ (π := A) Finset.inter_subset_right)) :
+              ∃ r : FiniteMeasure ((i : ↥(S ∪ T)) → A i),
+                r.map (Finset.restrict₂ Finset.subset_union_left) = p ∧
+                r.map (Finset.restrict₂ Finset.subset_union_right) = q :=
+            (MeasureTheory.FiniteMeasure.exists_map_restrict₂_union_iff S T p q).2 h
+          LEAN
+          lake env lean -DwarningAsError=true AuditConditionalProduct.lean | tee audit.log
+          python3 - <<'PY'
+          import re
+          rows = re.findall(r"'(MeasureTheory\.FiniteMeasure\.[^']+)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)", open('audit.log').read())
+          assert len(rows) == 4, rows
+          for name, ax in rows:
+              assert set(filter(None,map(str.strip,ax.split(',')))) <= {'propext','Classical.choice','Quot.sound'}, (name,ax)
+          print("4 named standard-only audits")
+          PY
+      - name: Fresh kernel replay
+        run: |
+          set -euo pipefail
+          lake env leanexport Mathlib.MeasureTheory.Measure.MarginalGluing -- \
+            MeasureTheory.FiniteMeasure.exists_map_restrict₂_union_iff MeasureTheory.FiniteMeasure.ScopeLaw.mem_unionScopes MeasureTheory.FiniteMeasure.ScopeLaw.scope_subset_union MeasureTheory.FiniteMeasure.ScopeLaw.exists_exactMarginals > conditional-product.ndjson
+          lake env leanchecker --from-export conditional-product.ndjson
