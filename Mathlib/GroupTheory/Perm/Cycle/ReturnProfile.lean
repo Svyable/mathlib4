@@ -164,8 +164,9 @@ theorem card_filter_sharpReturnProfile (N k r : ℕ) (hk : 2 ≤ k) (hr : r ≤ 
   have h : (univ.filter (fun i : Fin N => k ≤ sharpReturnProfile N k r i)) =
       univ.filter (fun i : Fin N => i.val < r) := by
     ext i
-    simp only [mem_filter, mem_univ, true_and, sharpReturnProfile]
-    split <;> omega
+    by_cases hi : i.val < r
+    · simp [sharpReturnProfile, hi]
+    · simp [sharpReturnProfile, hi, show ¬ k ≤ 1 by omega]
   rw [h, Fin.card_filter_val_lt, min_eq_right hr]
 
 /-- The upper tail tariff is attained for all ambient/retained cardinalities
