@@ -125,23 +125,23 @@ theorem exists_balanced_table_replacement (p : X → Y → ℝ) (q : X → ℝ)
         _ = ∑ y, rem x y := by
           apply sum_congr rfl
           intro y _
-          rw [show w x y - p x y = -rem x y by simp [w, hz']; ring]
+          rw [show w x y - p x y = -rem x y by simp [w, hz']]
           rw [abs_neg, abs_of_nonneg (hrem x y)]
         _ = S x := hremSum x
         _ = _ := by
           change S x = |q x - R x|
           simp [S, min_eq_right h', abs_of_nonpos (sub_nonpos.mpr h')]
-          ring
 
 variable [MeasurableSpace X] [MeasurableSpace Y]
   [MeasurableSingletonClass X] [MeasurableSingletonClass Y]
 
+omit [Fintype X] in
 private theorem row_mass (μ : Measure (X × Y)) [IsFiniteMeasure μ] (x : X) :
     (μ.map Prod.fst).real {x} = ∑ y, μ.real {(x, y)} := by
   classical
   rw [map_measureReal_apply measurable_fst (measurableSet_singleton x)]
-  have he : Prod.fst ⁻¹' ({x} : Set X) =
-      (Finset.univ.image fun y : Y ↦ (x, y) : Finset (X × Y)) := by
+  have he : (Prod.fst : X × Y → X) ⁻¹' ({x} : Set X) =
+      ↑(Finset.univ.image fun y : Y ↦ (x, y)) := by
     ext z
     simp [Prod.ext_iff, eq_comm]
   -- Direct summation over the injective row enumeration.
@@ -149,12 +149,13 @@ private theorem row_mass (μ : Measure (X × Y)) [IsFiniteMeasure μ] (x : X) :
   intro a _ b _ h
   exact congrArg Prod.snd h
 
+omit [Fintype Y] in
 private theorem col_mass (μ : Measure (X × Y)) [IsFiniteMeasure μ] (y : Y) :
     (μ.map Prod.snd).real {y} = ∑ x, μ.real {(x, y)} := by
   classical
   rw [map_measureReal_apply measurable_snd (measurableSet_singleton y)]
-  have he : Prod.snd ⁻¹' ({y} : Set Y) =
-      (Finset.univ.image fun x : X ↦ (x, y) : Finset (X × Y)) := by
+  have he : (Prod.snd : X × Y → Y) ⁻¹' ({y} : Set Y) =
+      ↑(Finset.univ.image fun x : X ↦ (x, y)) := by
     ext z
     simp [Prod.ext_iff, eq_comm]
   rw [he, ← sum_measureReal_singleton, sum_image]
@@ -173,8 +174,8 @@ theorem exists_measure_complement_preserving_replacement (μ : Measure (X × Y))
   let p (x : X) (y : Y) := μ.real {(x, y)}
   let q (x : X) := ν.real {x}
   have hmass' : ∑ x, ∑ y, p x y = ∑ x, q x := by
-    rw [← Fintype.sum_prod_type]
     simp only [p, q]
+    rw [← Fintype.sum_prod_type]
     rw [← sum_measureReal_singleton, ← sum_measureReal_singleton]
     simpa using hmass
   obtain ⟨w, hw, hr, hc, he⟩ :=
