@@ -27,7 +27,7 @@ namespace MeasureTheory
 
 noncomputable section
 
-variable {α β : Type*} [Fintype α] [Fintype β]
+variable {α β : Type*} [Fintype α]
 
 open Classical in
 private def fiber (f : α → β) (b : β) : Finset α :=
@@ -128,7 +128,7 @@ private theorem repairWeight_abs_sum_fiber {p : α → ℝ} {q : β → ℝ}
         rfl
       _ = _ := by rw [div_self hm, mul_one]
 
-private theorem repairWeight_abs_sum {p : α → ℝ} {q : β → ℝ}
+private theorem repairWeight_abs_sum [Fintype β] {p : α → ℝ} {q : β → ℝ}
     (hp : ∀ a, 0 ≤ p a) (hq : ∀ b, 0 ≤ q b) (f : α → β)
     (d : ∀ b, q b ≠ 0 → α) (hd : ∀ b h, f (d b h) = b) :
     ∑ a, |repairWeight p q f d a - p a| = ∑ b, |q b - fiberMass p f b| := by
@@ -147,6 +147,8 @@ private theorem fiberMass_measureReal_map (μ : Measure α) [IsFiniteMeasure μ]
   congr 1
   ext a
   simp
+
+variable [Fintype β]
 
 /-- Prescribing a new separator pushforward has an unavoidable cost: projecting cannot
 increase the sum of absolute singleton-mass changes. -/
@@ -181,11 +183,13 @@ theorem exists_measure_repair (μ : Measure α) (ν : Measure β)
     (fun a ↦ measureReal_nonneg) (fun b ↦ measureReal_nonneg) f d
   let ρ : Measure α := Measure.sum fun a : α ↦ ENNReal.ofReal (w a) • Measure.dirac a
   have hfinite : IsFiniteMeasure ρ := ⟨by
-    rw [ρ, Measure.sum_apply _ MeasurableSet.univ, tsum_fintype]
+    change Measure.sum (fun a : α ↦ ENNReal.ofReal (w a) • Measure.dirac a) Set.univ < ⊤
+    rw [Measure.sum_apply _ MeasurableSet.univ, tsum_fintype]
     simp only [Measure.smul_apply, smul_eq_mul, Measure.dirac_apply_of_mem (mem_univ _), mul_one]
     exact ENNReal.sum_lt_top.2 fun _ _ ↦ ENNReal.ofReal_lt_top⟩
   have hatom (a : α) : ρ.real {a} = w a := by
-    rw [measureReal_def, ρ, Measure.sum_smul_dirac_singleton, ENNReal.toReal_ofReal (hw a)]
+    change (Measure.sum (fun a : α ↦ ENNReal.ofReal (w a) • Measure.dirac a) {a}).toReal = w a
+    rw [Measure.sum_smul_dirac_singleton, ENNReal.toReal_ofReal (hw a)]
   have hmap : ρ.map f = ν := by
     apply ext_iff_measureReal_singleton.2
     intro b
@@ -235,20 +239,20 @@ theorem exists_map_restrict₂_union_repair (S T : Finset V)
     [MeasurableSingletonClass ((i : T) → A i)]
     [MeasurableSingletonClass ((i : ↥(S ∩ T)) → A i)]
     (p : FiniteMeasure ((i : S) → A i)) (q : FiniteMeasure ((i : T) → A i))
-    (hcover : ∀ b, (p.map (restrict₂ (π := A) (s := S ∩ T) inter_subset_left)).toMeasure.real {b} ≠ 0 →
-      ∃ a : (i : T) → A i, restrict₂ (π := A) (s := S ∩ T) inter_subset_right a = b) :
+    (hcover : ∀ b, (p.map (Finset.restrict₂ (π := A) (s := S ∩ T) inter_subset_left)).toMeasure.real {b} ≠ 0 →
+      ∃ a : (i : T) → A i, Finset.restrict₂ (π := A) (s := S ∩ T) inter_subset_right a = b) :
     ∃ r : FiniteMeasure ((i : ↥(S ∪ T)) → A i),
-      r.map (restrict₂ subset_union_left) = p ∧
-      (∑ a, |(r.map (restrict₂ (π := A) (s := T) subset_union_right)).toMeasure.real {a} -
+      r.map (Finset.restrict₂ subset_union_left) = p ∧
+      (∑ a, |(r.map (Finset.restrict₂ (π := A) (s := T) subset_union_right)).toMeasure.real {a} -
         q.toMeasure.real {a}|) =
-        ∑ b, |(p.map (restrict₂ (π := A) (s := S ∩ T) inter_subset_left)).toMeasure.real {b} -
-          (q.map (restrict₂ (π := A) (s := S ∩ T) inter_subset_right)).toMeasure.real {b}| := by
-  let f := restrict₂ (π := A) (s := S ∩ T) (t := T) inter_subset_right
-  let target := p.map (restrict₂ (π := A) (s := S ∩ T) inter_subset_left)
+        ∑ b, |(p.map (Finset.restrict₂ (π := A) (s := S ∩ T) inter_subset_left)).toMeasure.real {b} -
+          (q.map (Finset.restrict₂ (π := A) (s := S ∩ T) inter_subset_right)).toMeasure.real {b}| := by
+  let f := Finset.restrict₂ (π := A) (s := S ∩ T) (t := T) inter_subset_right
+  let target := p.map (Finset.restrict₂ (π := A) (s := S ∩ T) inter_subset_left)
   obtain ⟨ρ, hfinite, hmap, hcost, _⟩ :=
-    exists_measure_repair q.toMeasure target.toMeasure f (measurable_restrict₂ _) hcover
+    exists_measure_repair q.toMeasure target.toMeasure f (Finset.measurable_restrict₂ _) hcover
   let q' : FiniteMeasure ((i : T) → A i) := ⟨ρ, hfinite⟩
-  have hsep : p.map (restrict₂ (π := A) (s := S ∩ T) inter_subset_left) =
+  have hsep : p.map (Finset.restrict₂ (π := A) (s := S ∩ T) inter_subset_left) =
       q'.map f := by
     apply toMeasure_injective
     exact hmap.symm
