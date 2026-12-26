@@ -35,8 +35,8 @@ example (p q : PMF α) :
 example :
     let p := PMF.pure false
     let q := PMF.ofFintype (fun _ : Bool ↦ (1 / 2 : ℝ≥0∞)) (by
-      norm_num [Fintype.sum_bool] <;>
-        exact ENNReal.mul_inv_cancel (by norm_num) (by norm_num))
+      norm_num [Fintype.sum_bool]
+      exact ENNReal.mul_inv_cancel (by norm_num) (by norm_num))
     let f : Bool → ℝ := fun b ↦ if b then 1 else 3
     |(∑ x, (p x).toReal * f x) - ∑ x, (q x).toReal * f x| = 1 ∧
       (∑ x, |(p x).toReal - (q x).toReal|) / 2 * 2 = 1 := by
