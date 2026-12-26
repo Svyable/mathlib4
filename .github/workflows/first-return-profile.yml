@@ -1,0 +1,81 @@
+name: Native first-return profile kernel
+on:
+  push:
+    branches: [audit/first-return-profile]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Exact head and pinned Lean
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          curl --retry 4 --retry-all-errors -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build warning-fatal source
+        run: |
+          set -euo pipefail
+          ! grep -En '\b(sorry|admit|native_decide|sorryAx)\b|^[[:space:]]*(axiom|unsafe|constant|opaque)\b' Mathlib/GroupTheory/Perm/Cycle/ReturnProfile.lean
+          lake exe cache get Mathlib.GroupTheory.Perm.Cycle.Basic Mathlib.Data.Fintype.BigOperators Mathlib.Algebra.Order.BigOperators.Group.Finset Mathlib.Data.Fintype.Fin Mathlib.Logic.Equiv.Fin.Rotate
+          lake --wfail build Mathlib.GroupTheory.Perm.Cycle.ReturnProfile
+          lake env lean -DwarningAsError=true Mathlib/GroupTheory/Perm/Cycle/ReturnProfile.lean
+      - name: Full imported axiom audit and export replay
+        run: |
+          set -euo pipefail
+          cat > /tmp/ReturnAudit.lean <<'LEAN'
+          import Mathlib.GroupTheory.Perm.Cycle.ReturnProfile
+          #print axioms Equiv.Perm.returnProfilePerm
+          #print axioms Equiv.Perm.returnProfileStart
+          #print axioms Equiv.Perm.card_returnProfileUniverse
+          #print axioms Equiv.Perm.card_returnProfileRetained
+          #print axioms Equiv.Perm.returnProfileEquiv
+          #print axioms Equiv.Perm.returnProfilePerm_pow_apply
+          #print axioms Equiv.Perm.finRotate_pow_zero_of_lt
+          #print axioms Equiv.Perm.finRotate_pow_zero_period
+          #print axioms Equiv.Perm.firstReturnTime_profile
+          #print axioms Equiv.Perm.card_returnProfileUniverse_of_sum_le
+          #print axioms Equiv.Perm.card_longReturnStarts_profile
+          #print axioms Equiv.Perm.sum_sharpReturnProfile
+          #print axioms Equiv.Perm.card_filter_sharpReturnProfile
+          #print axioms Equiv.Perm.sharp_longReturnStarts
+          LEAN
+          lake env lean -DwarningAsError=true /tmp/ReturnAudit.lean | tee /tmp/returnaudit.log
+          python3 - <<'PY'
+          import re
+          names=set("Equiv.Perm.returnProfilePerm Equiv.Perm.returnProfileStart Equiv.Perm.card_returnProfileUniverse Equiv.Perm.card_returnProfileRetained Equiv.Perm.returnProfileEquiv Equiv.Perm.returnProfilePerm_pow_apply Equiv.Perm.finRotate_pow_zero_of_lt Equiv.Perm.finRotate_pow_zero_period Equiv.Perm.firstReturnTime_profile Equiv.Perm.card_returnProfileUniverse_of_sum_le Equiv.Perm.card_longReturnStarts_profile Equiv.Perm.sum_sharpReturnProfile Equiv.Perm.card_filter_sharpReturnProfile Equiv.Perm.sharp_longReturnStarts".split())
+          rows=re.findall(r"'([^']+)' (?:depends on axioms:\s*\[([^\]]*)\]|does not depend on any axioms)",open('/tmp/returnaudit.log').read())
+          assert len(rows)==len(names) and {n for n,_ in rows}==names,rows
+          for n,deps in rows:
+              assert set(filter(None,map(str.strip,deps.split(',')))) <= {'propext','Classical.choice','Quot.sound'},(n,deps)
+          print("Full import standard-only audits:",len(rows))
+          PY
+          lake env leanexport Mathlib.GroupTheory.Perm.Cycle.ReturnProfile -- Equiv.Perm.returnProfilePerm Equiv.Perm.returnProfileStart Equiv.Perm.card_returnProfileUniverse Equiv.Perm.card_returnProfileRetained Equiv.Perm.returnProfileEquiv Equiv.Perm.returnProfilePerm_pow_apply Equiv.Perm.finRotate_pow_zero_of_lt Equiv.Perm.finRotate_pow_zero_period Equiv.Perm.firstReturnTime_profile Equiv.Perm.card_returnProfileUniverse_of_sum_le Equiv.Perm.card_longReturnStarts_profile Equiv.Perm.sum_sharpReturnProfile Equiv.Perm.card_filter_sharpReturnProfile Equiv.Perm.sharp_longReturnStarts > /tmp/return.export
+          lake env leanchecker --silent --from-export /tmp/return.export
+          lake check --from-export /tmp/return.export
+      - name: Public module strict audit
+        run: |
+          set -euo pipefail
+          { echo module; cat /tmp/ReturnAudit.lean; } > /tmp/PublicReturnAudit.lean
+          lake env lean -DwarningAsError=true /tmp/PublicReturnAudit.lean | tee /tmp/publicreturnaudit.log
+          python3 - <<'PY'
+          import re
+          names=set("Equiv.Perm.returnProfilePerm Equiv.Perm.returnProfileStart Equiv.Perm.card_returnProfileUniverse Equiv.Perm.card_returnProfileRetained Equiv.Perm.returnProfileEquiv Equiv.Perm.returnProfilePerm_pow_apply Equiv.Perm.finRotate_pow_zero_of_lt Equiv.Perm.finRotate_pow_zero_period Equiv.Perm.firstReturnTime_profile Equiv.Perm.card_returnProfileUniverse_of_sum_le Equiv.Perm.card_longReturnStarts_profile Equiv.Perm.sum_sharpReturnProfile Equiv.Perm.card_filter_sharpReturnProfile Equiv.Perm.sharp_longReturnStarts".split())
+          rows=re.findall(r"'([^']+)' (?:depends on axioms:\s*\[([^\]]*)\]|does not depend on any axioms)",open('/tmp/publicreturnaudit.log').read())
+          assert len(rows)==len(names) and {n for n,_ in rows}==names,rows
+          for n,deps in rows:
+              assert set(filter(None,map(str.strip,deps.split(',')))) <= {'propext','Classical.choice','Quot.sound'},(n,deps)
+          print("Public import standard-only audits:",len(rows))
+          PY
+      - name: Independent module kernel replay
+        run: |
+          set -euo pipefail
+          lake env leanexport Mathlib.GroupTheory.Perm.Cycle.ReturnProfile -- Equiv.Perm.returnProfilePerm Equiv.Perm.returnProfileStart Equiv.Perm.card_returnProfileUniverse Equiv.Perm.card_returnProfileRetained Equiv.Perm.returnProfileEquiv Equiv.Perm.returnProfilePerm_pow_apply Equiv.Perm.finRotate_pow_zero_of_lt Equiv.Perm.finRotate_pow_zero_period Equiv.Perm.firstReturnTime_profile Equiv.Perm.card_returnProfileUniverse_of_sum_le Equiv.Perm.card_longReturnStarts_profile Equiv.Perm.sum_sharpReturnProfile Equiv.Perm.card_filter_sharpReturnProfile Equiv.Perm.sharp_longReturnStarts > /tmp/return.fresh.export
+          lake env leanchecker --silent --from-export /tmp/return.fresh.export
+          lake check --from-export /tmp/return.fresh.export
