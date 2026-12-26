@@ -1,0 +1,81 @@
+name: Native first-return cycle walking kernel
+on:
+  push:
+    branches: [audit/first-return-cycle-current]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Exact head and pinned Lean
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          curl --retry 4 --retry-all-errors -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build warning-fatal source
+        run: |
+          set -euo pipefail
+          ! grep -En '\b(sorry|admit|native_decide|sorryAx)\b|^[[:space:]]*(axiom|unsafe|constant|opaque)\b' Mathlib/GroupTheory/Perm/Cycle/Return.lean
+          lake exe cache get Mathlib.GroupTheory.Perm.Cycle.Basic Mathlib.Data.Fintype.BigOperators Mathlib.Algebra.Order.BigOperators.Group.Finset
+          lake --wfail build Mathlib.GroupTheory.Perm.Cycle.Return
+          lake env lean -DwarningAsError=true Mathlib/GroupTheory/Perm/Cycle/Return.lean
+      - name: Full imported axiom audit and export replay
+        run: |
+          set -euo pipefail
+          cat > /tmp/ReturnAudit.lean <<'LEAN'
+          import Mathlib.GroupTheory.Perm.Cycle.Return
+          #print axioms Equiv.Perm.firstReturnTime_pos
+          #print axioms Equiv.Perm.firstReturnTime_mem
+          #print axioms Equiv.Perm.firstReturnTime_le
+          #print axioms Equiv.Perm.not_mem_of_lt_firstReturnTime
+          #print axioms Equiv.Perm.firstReturnMap_injective
+          #print axioms Equiv.Perm.firstReturnPerm
+          #print axioms Equiv.Perm.mem_returnSaturation
+          #print axioms Equiv.Perm.returnSegmentEquiv
+          #print axioms Equiv.Perm.sum_firstReturnTime_eq_card_saturation
+          #print axioms Equiv.Perm.sum_firstReturnTime_le_card
+          #print axioms Equiv.Perm.sum_firstReturnTime_sub_one_le
+          #print axioms Equiv.Perm.firstReturnTime_le_card_sub_card_add_one
+          #print axioms Equiv.Perm.card_longReturnStarts_mul_le
+          #print axioms Equiv.Perm.card_longReturnStarts_le
+          LEAN
+          lake env lean -DwarningAsError=true /tmp/ReturnAudit.lean | tee /tmp/returnaudit.log
+          python3 - <<'PY'
+          import re
+          names=set("Equiv.Perm.firstReturnTime_pos Equiv.Perm.firstReturnTime_mem Equiv.Perm.firstReturnTime_le Equiv.Perm.not_mem_of_lt_firstReturnTime Equiv.Perm.firstReturnMap_injective Equiv.Perm.firstReturnPerm Equiv.Perm.mem_returnSaturation Equiv.Perm.returnSegmentEquiv Equiv.Perm.sum_firstReturnTime_eq_card_saturation Equiv.Perm.sum_firstReturnTime_le_card Equiv.Perm.sum_firstReturnTime_sub_one_le Equiv.Perm.firstReturnTime_le_card_sub_card_add_one Equiv.Perm.card_longReturnStarts_mul_le Equiv.Perm.card_longReturnStarts_le".split())
+          rows=re.findall(r"'([^']+)' (?:depends on axioms:\s*\[([^\]]*)\]|does not depend on any axioms)",open('/tmp/returnaudit.log').read())
+          assert len(rows)==len(names) and {n for n,_ in rows}==names,rows
+          for n,deps in rows:
+              assert set(filter(None,map(str.strip,deps.split(',')))) <= {'propext','Classical.choice','Quot.sound'},(n,deps)
+          print("Full import standard-only audits:",len(rows))
+          PY
+          lake env leanexport Mathlib.GroupTheory.Perm.Cycle.Return -- Equiv.Perm.firstReturnTime_pos Equiv.Perm.firstReturnTime_mem Equiv.Perm.firstReturnTime_le Equiv.Perm.not_mem_of_lt_firstReturnTime Equiv.Perm.firstReturnMap_injective Equiv.Perm.firstReturnPerm Equiv.Perm.mem_returnSaturation Equiv.Perm.returnSegmentEquiv Equiv.Perm.sum_firstReturnTime_eq_card_saturation Equiv.Perm.sum_firstReturnTime_le_card Equiv.Perm.sum_firstReturnTime_sub_one_le Equiv.Perm.firstReturnTime_le_card_sub_card_add_one Equiv.Perm.card_longReturnStarts_mul_le Equiv.Perm.card_longReturnStarts_le > /tmp/return.export
+          lake env leanchecker --silent --from-export /tmp/return.export
+          lake check --from-export /tmp/return.export
+      - name: Public module strict audit
+        run: |
+          set -euo pipefail
+          { echo module; cat /tmp/ReturnAudit.lean; } > /tmp/PublicReturnAudit.lean
+          lake env lean -DwarningAsError=true /tmp/PublicReturnAudit.lean | tee /tmp/publicreturnaudit.log
+          python3 - <<'PY'
+          import re
+          names=set("Equiv.Perm.firstReturnTime_pos Equiv.Perm.firstReturnTime_mem Equiv.Perm.firstReturnTime_le Equiv.Perm.not_mem_of_lt_firstReturnTime Equiv.Perm.firstReturnMap_injective Equiv.Perm.firstReturnPerm Equiv.Perm.mem_returnSaturation Equiv.Perm.returnSegmentEquiv Equiv.Perm.sum_firstReturnTime_eq_card_saturation Equiv.Perm.sum_firstReturnTime_le_card Equiv.Perm.sum_firstReturnTime_sub_one_le Equiv.Perm.firstReturnTime_le_card_sub_card_add_one Equiv.Perm.card_longReturnStarts_mul_le Equiv.Perm.card_longReturnStarts_le".split())
+          rows=re.findall(r"'([^']+)' (?:depends on axioms:\s*\[([^\]]*)\]|does not depend on any axioms)",open('/tmp/publicreturnaudit.log').read())
+          assert len(rows)==len(names) and {n for n,_ in rows}==names,rows
+          for n,deps in rows:
+              assert set(filter(None,map(str.strip,deps.split(',')))) <= {'propext','Classical.choice','Quot.sound'},(n,deps)
+          print("Public import standard-only audits:",len(rows))
+          PY
+      - name: Independent module kernel replay
+        run: |
+          set -euo pipefail
+          lake env leanexport Mathlib.GroupTheory.Perm.Cycle.Return -- Equiv.Perm.firstReturnTime_pos Equiv.Perm.firstReturnTime_mem Equiv.Perm.firstReturnTime_le Equiv.Perm.not_mem_of_lt_firstReturnTime Equiv.Perm.firstReturnMap_injective Equiv.Perm.firstReturnPerm Equiv.Perm.mem_returnSaturation Equiv.Perm.returnSegmentEquiv Equiv.Perm.sum_firstReturnTime_eq_card_saturation Equiv.Perm.sum_firstReturnTime_le_card Equiv.Perm.sum_firstReturnTime_sub_one_le Equiv.Perm.firstReturnTime_le_card_sub_card_add_one Equiv.Perm.card_longReturnStarts_mul_le Equiv.Perm.card_longReturnStarts_le > /tmp/return.fresh.export
+          lake env leanchecker --silent --from-export /tmp/return.fresh.export
+          lake check --from-export /tmp/return.fresh.export
