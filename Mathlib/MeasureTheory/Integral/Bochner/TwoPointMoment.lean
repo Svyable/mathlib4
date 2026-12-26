@@ -7,6 +7,7 @@ module
 
 public import Mathlib.MeasureTheory.Integral.Bochner.Basic
 public import Mathlib.Topology.Order.Compact
+
 import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
@@ -100,6 +101,7 @@ lemma CenteredPairBound.integral_le {x y : ι → ℝ} {c : ℝ}
     · obtain ⟨a, ha⟩ := h.exists_affine_majorant hn hp
       have hi := (integrable_const c).add (hx.const_mul a)
       have hab := integral_mono hy hi ha
+      change (∫ i, y i ∂μ) ≤ ∫ i, c + a * x i ∂μ at hab
       rwa [integral_add (integrable_const c) (hx.const_mul a), integral_const_mul,
         hm, mul_zero, add_zero, integral_const, measure_univ, ENNReal.toReal_one,
         one_smul] at hab
@@ -126,8 +128,10 @@ lemma integral_eq_affine_bound_iff {x y : ι → ℝ} {c a : ℝ}
   have hn : 0 ≤ᵐ[μ] g := Eventually.of_forall (fun i => sub_nonneg.mpr (h i))
   have hi : ∫ i, g i ∂μ = c - ∫ i, y i ∂μ := by
     unfold g
-    rw [integral_sub ((integrable_const c).add (hx.const_mul a)) hy,
-      integral_add (integrable_const c) (hx.const_mul a), integral_const_mul, hm]
+    change (∫ i, ((fun _ : ι => c) + fun j => a * x j) i - y i ∂μ) = _
+    rw [integral_sub ((integrable_const c).add (hx.const_mul a)) hy]
+    change (∫ i, c + a * x i ∂μ) - _ = _
+    rw [integral_add (integrable_const c) (hx.const_mul a), integral_const_mul, hm]
     simp
   have he := integral_eq_zero_iff_of_nonneg_ae hn hg
   rw [hi, sub_eq_zero, eq_comm] at he
@@ -138,6 +142,7 @@ section Compact
 
 variable [TopologicalSpace ι] [CompactSpace ι]
 
+omit [MeasurableSpace ι] in
 /-- A compact label space and continuous moment and objective functions
 have a maximizing centered pair, provided a centered pair exists. -/
 lemma exists_max_centered_pair (x y : ι → ℝ) (hx : Continuous x) (hy : Continuous y)
@@ -170,9 +175,10 @@ variable [MeasurableSingletonClass ι]
 noncomputable def centeredPairMeasure (i j : ι) (t : ℝ) : Measure ι :=
   ENNReal.ofReal t • Measure.dirac i + ENNReal.ofReal (1 - t) • Measure.dirac j
 
+omit [MeasurableSingletonClass ι] in
 lemma centeredPairMeasure_univ (i j : ι) (t : ℝ) (ht : 0 ≤ t) (ht1 : t ≤ 1) :
     centeredPairMeasure i j t univ = 1 := by
-  simp only [centeredPairMeasure, Measure.add_apply, Measure.smul_apply, MeasurableSet.univ,
+  simp only [centeredPairMeasure, MeasureTheory.add_apply, MeasureTheory.smul_apply,
     Measure.dirac_apply_of_mem (mem_univ _), smul_eq_mul, mul_one]
   rw [← ENNReal.ofReal_add ht (sub_nonneg.mpr ht1)]
   norm_num
