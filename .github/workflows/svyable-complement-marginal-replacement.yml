@@ -32,6 +32,16 @@ jobs:
           open scoped NNReal ENNReal
           #print axioms MeasureTheory.exists_balanced_table_replacement
           #print axioms MeasureTheory.exists_measure_complement_preserving_replacement
+          noncomputable section
+          example : ∃ ρ : Measure (Bool × Bool), IsFiniteMeasure ρ ∧
+              ρ.map Prod.fst = dirac true ∧ ρ.map Prod.snd = dirac true ∧
+              (∑ z, |ρ.real {z} - (dirac (false, true)).real {z}|) = 2 := by
+            obtain ⟨ρ, hfin, hp, hq, hcost⟩ := exists_measure_complement_preserving_replacement
+              (dirac (false, true)) (dirac true) (by simp [measureReal_def])
+            refine ⟨ρ, hfin, hp, ?_, ?_⟩
+            · simpa [Measure.map_dirac measurable_snd] using hq
+            · rw [hcost, Measure.map_dirac measurable_fst, Fintype.sum_bool]
+              norm_num [measureReal_def]
           LEAN
           lake env lean -DwarningAsError=true AuditConditionalProduct.lean | tee audit.log
           python3 - <<'PY'
