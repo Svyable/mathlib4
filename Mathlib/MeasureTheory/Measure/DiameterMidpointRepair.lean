@@ -37,7 +37,7 @@ theorem isProbabilityMeasure_convex_mix (μ ν : Measure Ω)
     [IsProbabilityMeasure μ] [IsProbabilityMeasure ν] (c d : ℝ≥0) (h : c + d = 1) :
     IsProbabilityMeasure (c • μ + d • ν : Measure Ω) := by
   constructor
-  simp only [Measure.add_apply, smul_apply, measure_univ, ENNReal.smul_def, smul_eq_mul, mul_one]
+  simp only [add_apply, smul_apply, measure_univ, ENNReal.smul_def, smul_eq_mul, mul_one]
   rw [← ENNReal.coe_add, h, ENNReal.coe_one]
 
 /-- The singleton-mass error of a convex mixture is bounded by the corresponding
@@ -55,7 +55,7 @@ theorem sum_abs_measureReal_singleton_convex_mix_le [Fintype α]
   rw [mixture_real]
   have he : (c : ℝ) * μ.real {a} + (d : ℝ) * ν.real {a} - τ.real {a} =
       (c : ℝ) * (μ.real {a} - τ.real {a}) + (d : ℝ) * (ν.real {a} - τ.real {a}) := by
-    linear_combination (-τ.real {a}) * hreal
+    linear_combination (τ.real {a}) * hreal
   rw [he]
   calc
     _ ≤ |(c : ℝ) * (μ.real {a} - τ.real {a})| +
