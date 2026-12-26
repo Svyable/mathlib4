@@ -1,0 +1,65 @@
+name: Svyable focused walk energy proof
+on:
+  push:
+    branches: ['research/simplegraph-walk-energy']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-and-kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exact head and Lean toolchain
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Focused build and warning-fatal proof
+        run: |
+          set -euxo pipefail
+          lake exe cache get Mathlib/Combinatorics/SimpleGraph/Walk/Basic.lean Mathlib/Algebra/BigOperators/Fin.lean Mathlib/Tactic/NormNum.lean Mathlib/Algebra/Order/Field/Basic.lean Mathlib/Algebra/Order/BigOperators/Ring/Finset.lean Mathlib/Basic/Real/Basic.lean
+          lake build Mathlib.Combinatorics.SimpleGraph.Walk.Energy
+          lake env lean -DwarningAsError=true Mathlib/Combinatorics/SimpleGraph/Walk/Energy.lean
+          ! grep -nE '\b(sorry|admit|native_decide)\b|^[[:space:]]*axiom ' Mathlib/Combinatorics/SimpleGraph/Walk/Energy.lean
+          cat > AuditWalkEnergy.lean <<'LEAN'
+          import Mathlib.Combinatorics.SimpleGraph.Walk.Energy
+          import Mathlib.Tactic.NormNum
+          import Mathlib.Basic.Real.Basic
+          open SimpleGraph
+          #print axioms SimpleGraph.Walk.sum_darts_sub_eq
+          #print axioms SimpleGraph.Walk.sq_sub_le_sum_inv_mul_sum_mul_sq
+          def p : (⊤ : SimpleGraph (Fin 3)).Walk 0 2 :=
+            .cons (v := 1) (by decide) (.cons (by decide) .nil)
+          def x (i : Fin 3) : ℝ := if i = 0 then 3 else if i = 1 then 1 else 0
+          def w (d : (⊤ : SimpleGraph (Fin 3)).Dart) : ℝ := if d.fst = 0 then 1 else 2
+          example : (x 0 - x 2)^2 ≤ (p.darts.map fun d ↦ (w d)⁻¹).sum *
+              (p.darts.map fun d ↦ w d * (x d.fst - x d.snd)^2).sum :=
+            p.sq_sub_le_sum_inv_mul_sum_mul_sq x w (by
+              intro d _
+              unfold w
+              split_ifs <;> norm_num)
+          example : (x 0 - x 2)^2 = (p.darts.map fun d ↦ (w d)⁻¹).sum *
+              (p.darts.map fun d ↦ w d * (x d.fst - x d.snd)^2).sum := by
+            norm_num [p, x, w, Walk.darts_cons]
+          LEAN
+          lake env lean -DwarningAsError=true AuditWalkEnergy.lean | tee audit.log
+          python3 - <<'PY'
+          import re
+          rows = re.findall(r"'(SimpleGraph\.Walk\.[^']+)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)", open('audit.log').read())
+          assert len(rows) == 2, rows
+          for name, ax in rows:
+              assert set(filter(None,map(str.strip,ax.split(',')))) <= {'propext','Classical.choice','Quot.sound'}, (name,ax)
+          print("2 named standard-only audits")
+          PY
+      - name: Independent Lean kernel replay
+        run: |
+          set -euo pipefail
+          lake env leanexport Mathlib.Combinatorics.SimpleGraph.Walk.Energy -- \
+            SimpleGraph.Walk.sum_darts_sub_eq SimpleGraph.Walk.sq_sub_le_sum_inv_mul_sum_mul_sq \
+            > walk-energy.ndjson
+          lake env leanchecker --from-export walk-energy.ndjson
