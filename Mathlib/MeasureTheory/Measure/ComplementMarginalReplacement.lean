@@ -213,20 +213,21 @@ private theorem exists_measure_complement_preserving_replacement_aux
     rw [← sum_sub_distrib]
     exact abs_sum_le_sum_abs _ _
 
+omit [Fintype X] [Fintype Y] in
 /-- Replacing a marginal of a finite product measure can preserve the entire complementary
 marginal at exactly the total variation cost of replacing the first marginal alone.
 This cost is minimal among all replacements of the first marginal, even those that do
 not preserve the complementary marginal. -/
-omit [Fintype X] [Fintype Y] in
 theorem exists_measure_complement_preserving_replacement [Finite X] [Finite Y]
-    (μ : Measure (X × Y)) (ν : Measure X) [IsFiniteMeasure μ] [IsFiniteMeasure ν] (hmass : μ.real Set.univ = ν.real Set.univ) :
+    (μ : Measure (X × Y)) (ν : Measure X) [IsFiniteMeasure μ] [IsFiniteMeasure ν]
+    (hmass : μ.real Set.univ = ν.real Set.univ) :
     ∃ ρ : Measure (X × Y), IsFiniteMeasure ρ ∧ ρ.map Prod.fst = ν ∧
       ρ.map Prod.snd = μ.map Prod.snd ∧ tvDist ρ μ = tvDist ν (μ.map Prod.fst) ∧
       ∀ (η : Measure (X × Y)) [IsFiniteMeasure η], η.map Prod.fst = ν →
         tvDist ν (μ.map Prod.fst) ≤ tvDist η μ := by
   classical
-  letI := Fintype.ofFinite X
-  letI := Fintype.ofFinite Y
+  let := Fintype.ofFinite X
+  let := Fintype.ofFinite Y
   obtain ⟨ρ, hfin, h₁, h₂, hc, hmin⟩ :=
     exists_measure_complement_preserving_replacement_aux μ ν hmass
   refine ⟨ρ, hfin, h₁, h₂, ?_, ?_⟩
