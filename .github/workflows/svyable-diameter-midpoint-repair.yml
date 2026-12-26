@@ -40,19 +40,31 @@ jobs:
           private theorem bern_atom (t : ℝ≥0) (ht : t ≤ 1) (b : Bool) :
               (bern t).real {b} = if b then (t : ℝ) else 1 - t := by
             rw [bern, measureReal_add_apply]
-            cases b <;> simp [measureReal_def, smul_apply, ENNReal.toReal_smul, NNReal.smul_def,
-              smul_eq_mul, NNReal.coe_sub ht]
+            cases b with
+            | false =>
+              simp [measureReal_def, smul_apply]
+              rw [ENNReal.toReal_sub_of_le (by exact_mod_cast ht) ENNReal.one_ne_top]
+              simp
+            | true => simp [measureReal_def, smul_apply]
           example :
               (∑ a, |(bern (3 / 8)).real {a} - (bern 0).real {a}|) / 2 = 3 / 8 ∧
               (∑ a, |(bern (3 / 8)).real {a} - (bern (1 / 4)).real {a}|) / 2 = 1 / 8 ∧
               (∑ a, |(bern (3 / 8)).real {a} - (bern (1 / 2)).real {a}|) / 2 = 1 / 8 ∧
               (∑ a, |(bern (3 / 8)).real {a} - (bern (3 / 4)).real {a}|) / 2 = 3 / 8 := by
-            norm_num [Fintype.sum_bool, bern_atom]
+            have h0 : (0 : ℝ≥0) ≤ 1 := zero_le_one
+            have h14 : (1 / 4 : ℝ≥0) ≤ 1 := by exact_mod_cast (by norm_num : (1 / 4 : ℝ) ≤ 1)
+            have h12 : (1 / 2 : ℝ≥0) ≤ 1 := by exact_mod_cast (by norm_num : (1 / 2 : ℝ) ≤ 1)
+            have h34 : (3 / 4 : ℝ≥0) ≤ 1 := by exact_mod_cast (by norm_num : (3 / 4 : ℝ) ≤ 1)
+            have h38 : (3 / 8 : ℝ≥0) ≤ 1 := by exact_mod_cast (by norm_num : (3 / 8 : ℝ) ≤ 1)
+            norm_num [Fintype.sum_bool, bern_atom _ h0, bern_atom _ h14, bern_atom _ h12,
+              bern_atom _ h34, bern_atom _ h38]
           example (ρ : Measure Bool) [IsFiniteMeasure ρ] :
               (3 : ℝ) / 8 ≤ max ((∑ a, |ρ.real {a} - (bern 0).real {a}|) / 2)
                 ((∑ a, |ρ.real {a} - (bern (3 / 4)).real {a}|) / 2) := by
             have hD : (∑ a, |(bern 0).real {a} - (bern (3 / 4)).real {a}|) = 3 / 2 := by
-              norm_num [Fintype.sum_bool, bern_atom]
+              have h0 : (0 : ℝ≥0) ≤ 1 := zero_le_one
+              have h34 : (3 / 4 : ℝ≥0) ≤ 1 := by exact_mod_cast (by norm_num : (3 / 4 : ℝ) ≤ 1)
+              norm_num [Fintype.sum_bool, bern_atom _ h0, bern_atom _ h34]
             have ht : (∑ a, |(bern 0).real {a} - (bern (3 / 4)).real {a}|) ≤
                 (∑ a, |ρ.real {a} - (bern 0).real {a}|) +
                   ∑ a, |ρ.real {a} - (bern (3 / 4)).real {a}| := by
