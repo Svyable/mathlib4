@@ -161,7 +161,8 @@ private theorem col_mass (μ : Measure (X × Y)) [IsFiniteMeasure μ] (y : Y) :
   intro a _ b _ h
   exact congrArg Prod.fst h
 
-private theorem exists_measure_complement_preserving_replacement_aux (μ : Measure (X × Y)) (ν : Measure X)
+private theorem exists_measure_complement_preserving_replacement_aux
+    (μ : Measure (X × Y)) (ν : Measure X)
     [IsFiniteMeasure μ] [IsFiniteMeasure ν] (hmass : μ.real Set.univ = ν.real Set.univ) :
     ∃ ρ : Measure (X × Y), IsFiniteMeasure ρ ∧ ρ.map Prod.fst = ν ∧
       ρ.map Prod.snd = μ.map Prod.snd ∧
@@ -216,12 +217,16 @@ private theorem exists_measure_complement_preserving_replacement_aux (μ : Measu
 marginal at exactly the total variation cost of replacing the first marginal alone.
 This cost is minimal among all replacements of the first marginal, even those that do
 not preserve the complementary marginal. -/
-theorem exists_measure_complement_preserving_replacement (μ : Measure (X × Y)) (ν : Measure X)
-    [IsFiniteMeasure μ] [IsFiniteMeasure ν] (hmass : μ.real Set.univ = ν.real Set.univ) :
+omit [Fintype X] [Fintype Y] in
+theorem exists_measure_complement_preserving_replacement [Finite X] [Finite Y]
+    (μ : Measure (X × Y)) (ν : Measure X) [IsFiniteMeasure μ] [IsFiniteMeasure ν] (hmass : μ.real Set.univ = ν.real Set.univ) :
     ∃ ρ : Measure (X × Y), IsFiniteMeasure ρ ∧ ρ.map Prod.fst = ν ∧
       ρ.map Prod.snd = μ.map Prod.snd ∧ tvDist ρ μ = tvDist ν (μ.map Prod.fst) ∧
       ∀ (η : Measure (X × Y)) [IsFiniteMeasure η], η.map Prod.fst = ν →
         tvDist ν (μ.map Prod.fst) ≤ tvDist η μ := by
+  classical
+  letI := Fintype.ofFinite X
+  letI := Fintype.ofFinite Y
   obtain ⟨ρ, hfin, h₁, h₂, hc, hmin⟩ :=
     exists_measure_complement_preserving_replacement_aux μ ν hmass
   refine ⟨ρ, hfin, h₁, h₂, ?_, ?_⟩

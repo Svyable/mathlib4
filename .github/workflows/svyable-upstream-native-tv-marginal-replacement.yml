@@ -24,7 +24,7 @@ jobs:
           set -euxo pipefail
           lake exe cache get Mathlib/MeasureTheory/Measure/TotalVariation/Basic.lean Mathlib/Algebra/BigOperators/Field.lean
           lake build Mathlib.MeasureTheory.Measure.ComplementMarginalReplacement
-          lake env lean -DwarningAsError=true Mathlib/MeasureTheory/Measure/ComplementMarginalReplacement.lean
+          lake env lean -DwarningAsError=true -Dlinter.mathlibStandardSet=true Mathlib/MeasureTheory/Measure/ComplementMarginalReplacement.lean
           if grep -nE '\b(sorry|admit|native_decide)\b|^[[:space:]]*axiom ' Mathlib/MeasureTheory/Measure/ComplementMarginalReplacement.lean; then exit 1; fi
       - name: Actual native minimum and zero-mass controls
         run: |
