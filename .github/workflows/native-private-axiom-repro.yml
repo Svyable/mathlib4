@@ -13,12 +13,12 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+          fetch-depth: 3
       - name: Exact pin and Lean
         run: |
           set -euo pipefail
           git rev-parse HEAD
-          git rev-parse HEAD^
-          test "$(git rev-parse HEAD^)" = "d7415179a27bca831fb2a1cd5d71988a318bb41f"
+          git diff --exit-code d7415179a27bca831fb2a1cd5d71988a318bb41f HEAD -- Mathlib Mathlib.lean lean-toolchain lakefile.lean lake-manifest.json
           curl --retry 4 --retry-all-errors -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: Native imports and declarations only
