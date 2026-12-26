@@ -126,7 +126,8 @@ theorem map_snd_conditionalProduct (p : PMF α) (q : PMF β) (f : α → γ) (g 
   ext b
   calc
     _ = ∑' x : α, ∑' y : β, if b = y then condProdWeight p q f g (x, y) else 0 := by
-      rw [map_apply, tsum_prod]
+      rw [map_apply, tsum_prod (f := fun x y ↦ if b = y then
+        conditionalProduct p q f g h (x, y) else 0)]
       rfl
     _ = ∑' y : β, ∑' x : α, if b = y then condProdWeight p q f g (x, y) else 0 := tsum_comm
     _ = ∑' y : β, if b = y then ∑' x : α, condProdWeight p q f g (x, y) else 0 := by

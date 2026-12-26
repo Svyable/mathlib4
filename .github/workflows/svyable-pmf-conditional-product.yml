@@ -28,7 +28,7 @@ jobs:
           if grep -nE '\b(sorry|admit|native_decide)\b|^[[:space:]]*axiom ' Mathlib/Probability/ProbabilityMassFunction/ConditionalProduct.lean; then exit 1; fi
           cat > AuditConditionalProduct.lean <<'LEAN'
           import Mathlib.Probability.ProbabilityMassFunction.ConditionalProduct
-          open scoped ENNReal Classical
+          open scoped ENNReal
           open PMF
           #print axioms PMF.map_eq_of_eq_on_support
           #print axioms PMF.le_map_apply
