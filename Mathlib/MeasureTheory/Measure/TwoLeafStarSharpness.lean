@@ -39,7 +39,7 @@ private theorem fst_atom (ρ : Measure (Bool × Bool)) [IsFiniteMeasure ρ] (b :
       ↑({(b, false), (b, true)} : Finset (Bool × Bool)) := by
     ext z
     rcases z with ⟨x, y⟩
-    cases x <;> cases y <;> cases b <;> decide
+    cases x <;> cases y <;> cases b <;> simp
   rw [he, ← sum_measureReal_singleton]
   simp
 
@@ -50,7 +50,7 @@ private theorem snd_atom (ρ : Measure (Bool × Bool)) [IsFiniteMeasure ρ] (b :
       ↑({(false, b), (true, b)} : Finset (Bool × Bool)) := by
     ext z
     rcases z with ⟨x, y⟩
-    cases x <;> cases y <;> cases b <;> decide
+    cases x <;> cases y <;> cases b <;> simp
   rw [he, ← sum_measureReal_singleton]
   simp
 
@@ -100,7 +100,7 @@ theorem two_leaf_star_native_lower (ρ : Measure (Bool × Bool)) [IsProbabilityM
   have h11 : twoLeafStarCentre.real {(true, true)} = 0 := by
     norm_num [twoLeafStarCentre, measureReal_def, smul_apply]
   rw [h00, h01, h10, h11, sub_zero, sub_zero]
-  simpa only [add_assoc] using two_leaf_star_minimax
+  simpa only [add_assoc, add_left_comm, add_comm] using two_leaf_star_minimax
     (ρ.real {(false, false)}) (ρ.real {(false, true)}) (ρ.real {(true, false)})
     (ρ.real {(true, true)}) h₀ h₃ (by linarith only [hmass])
 
@@ -115,6 +115,10 @@ theorem two_leaf_star_native_attains :
   refine ⟨?_, ?_, ?_, ?_⟩
   · constructor
     norm_num [twoLeafStarJoint, smul_apply]
+    rw [← ENNReal.toReal_eq_toReal_iff' (by finiteness) ENNReal.one_ne_top,
+      ENNReal.toReal_add (by finiteness) (by finiteness),
+      ENNReal.toReal_add (by finiteness) (by finiteness)]
+    norm_num
   · rw [Fintype.sum_prod_type]
     norm_num [Fintype.sum_bool, twoLeafStarCentre, twoLeafStarJoint, measureReal_def, smul_apply]
   · simp only [twoLeafStarJoint, Measure.map_add _ _ measurable_fst,
