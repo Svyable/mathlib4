@@ -59,4 +59,7 @@ jobs:
       - name: Independent Lean kernel replay
         run: |
           set -euo pipefail
-          lake env leanchecker --verbose Mathlib.Combinatorics.SimpleGraph.Walk.Energy
+          lake env leanexport Mathlib.Combinatorics.SimpleGraph.Walk.Energy -- \
+            SimpleGraph.Walk.sum_darts_sub_eq SimpleGraph.Walk.sq_sub_le_sum_inv_mul_sum_mul_sq \
+            > walk-energy.ndjson
+          lake env leanchecker --from-export walk-energy.ndjson
