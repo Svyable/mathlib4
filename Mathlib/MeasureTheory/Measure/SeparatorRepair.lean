@@ -185,7 +185,7 @@ theorem exists_measure_repair (μ : Measure α) (ν : Measure β)
   have hfinite : IsFiniteMeasure ρ := ⟨by
     change Measure.sum (fun a : α ↦ ENNReal.ofReal (w a) • Measure.dirac a) Set.univ < ⊤
     rw [Measure.sum_apply _ MeasurableSet.univ, tsum_fintype]
-    simp only [Measure.smul_apply, smul_eq_mul, Measure.dirac_apply_of_mem (mem_univ _), mul_one]
+    simp only [smul_apply, smul_eq_mul, Measure.dirac_apply_of_mem (Set.mem_univ _), mul_one]
     exact ENNReal.sum_lt_top.2 fun _ _ ↦ ENNReal.ofReal_lt_top⟩
   have hatom (a : α) : ρ.real {a} = w a := by
     change (Measure.sum (fun a : α ↦ ENNReal.ofReal (w a) • Measure.dirac a) {a}).toReal = w a
@@ -239,14 +239,17 @@ theorem exists_map_restrict₂_union_repair (S T : Finset V)
     [MeasurableSingletonClass ((i : T) → A i)]
     [MeasurableSingletonClass ((i : ↥(S ∩ T)) → A i)]
     (p : FiniteMeasure ((i : S) → A i)) (q : FiniteMeasure ((i : T) → A i))
-    (hcover : ∀ b, (p.map (Finset.restrict₂ (π := A) (s := S ∩ T) inter_subset_left)).toMeasure.real {b} ≠ 0 →
+    (hcover : ∀ b,
+      (p.map (Finset.restrict₂ (π := A) (s := S ∩ T) inter_subset_left)).toMeasure.real {b} ≠ 0 →
       ∃ a : (i : T) → A i, Finset.restrict₂ (π := A) (s := S ∩ T) inter_subset_right a = b) :
     ∃ r : FiniteMeasure ((i : ↥(S ∪ T)) → A i),
       r.map (Finset.restrict₂ subset_union_left) = p ∧
       (∑ a, |(r.map (Finset.restrict₂ (π := A) (s := T) subset_union_right)).toMeasure.real {a} -
         q.toMeasure.real {a}|) =
-        ∑ b, |(p.map (Finset.restrict₂ (π := A) (s := S ∩ T) inter_subset_left)).toMeasure.real {b} -
-          (q.map (Finset.restrict₂ (π := A) (s := S ∩ T) inter_subset_right)).toMeasure.real {b}| := by
+        ∑ b, |
+          (p.map (Finset.restrict₂ (π := A) (s := S ∩ T) inter_subset_left)).toMeasure.real {b} -
+          (q.map (Finset.restrict₂ (π := A)
+            (s := S ∩ T) inter_subset_right)).toMeasure.real {b}| := by
   let f := Finset.restrict₂ (π := A) (s := S ∩ T) (t := T) inter_subset_right
   let target := p.map (Finset.restrict₂ (π := A) (s := S ∩ T) inter_subset_left)
   obtain ⟨ρ, hfinite, hmap, hcost, _⟩ :=
