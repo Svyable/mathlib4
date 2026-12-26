@@ -1,0 +1,62 @@
+name: Svyable balanced separator repair replay
+on:
+  push:
+    branches: ['ci/balanced-separator-repair']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-and-kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Exact head and Lean toolchain
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Focused source and support controls
+        run: |
+          set -euxo pipefail
+          lake exe cache get Mathlib/MeasureTheory/Measure/FiniteMeasure.lean Mathlib/MeasureTheory/Integral/Bochner/SumMeasure.lean Mathlib/Algebra/Order/BigOperators/Ring/Finset.lean
+          lake build Mathlib.MeasureTheory.Measure.BalancedSeparatorRepair
+          lake env lean -DwarningAsError=true Mathlib/MeasureTheory/Measure/BalancedSeparatorRepair.lean
+          if grep -nE '\b(sorry|admit|native_decide)\b|^[[:space:]]*axiom ' Mathlib/MeasureTheory/Measure/BalancedSeparatorRepair.lean; then exit 1; fi
+          cat > AuditConditionalProduct.lean <<'LEAN'
+          import Mathlib.MeasureTheory.Measure.BalancedSeparatorRepair
+          open MeasureTheory MeasureTheory.Measure
+          #print axioms MeasureTheory.exists_balanced_separator_coupling
+          #print axioms MeasureTheory.separator_discrepancy_le_sum_repair
+          #print axioms MeasureTheory.FiniteMeasure.exists_union_repair_le_parent
+          noncomputable section
+          example : ∃ ρ : Measure (Bool × Bool), IsFiniteMeasure ρ ∧
+              (∑ a, |(ρ.map Prod.fst).real {a} - (dirac false).real {a}|) = 1 ∧
+              (∑ b, |(ρ.map Prod.snd).real {b} - (dirac true).real {b}|) = 1 := by
+            obtain ⟨ρ, hfin, _, hl, hr⟩ := exists_balanced_separator_coupling
+              (dirac false) (dirac true) id id measurable_id measurable_id
+              (fun c _ ↦ ⟨⟨c, rfl⟩, ⟨c, rfl⟩⟩)
+            refine ⟨ρ, hfin, ?_, ?_⟩
+            · rw [hl, map_id, map_id, Fintype.sum_bool]
+              norm_num [measureReal_def]
+            · rw [hr, map_id, map_id, Fintype.sum_bool]
+              norm_num [measureReal_def]
+          LEAN
+          lake env lean -DwarningAsError=true AuditConditionalProduct.lean | tee audit.log
+          python3 - <<'PY'
+          import re
+          rows = re.findall(r"'(MeasureTheory\.[^']+)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)", open('audit.log').read())
+          assert len(rows) == 3, rows
+          for name, ax in rows:
+              assert set(filter(None,map(str.strip,ax.split(',')))) <= {'propext','Classical.choice','Quot.sound'}, (name,ax)
+          print("3 named standard-only audits")
+          PY
+      - name: Fresh kernel replay
+        run: |
+          set -euo pipefail
+          lake env leanexport Mathlib.MeasureTheory.Measure.BalancedSeparatorRepair -- \
+            MeasureTheory.exists_balanced_separator_coupling MeasureTheory.separator_discrepancy_le_sum_repair MeasureTheory.FiniteMeasure.exists_union_repair_le_parent > conditional-product.ndjson
+          lake env leanchecker --from-export conditional-product.ndjson
