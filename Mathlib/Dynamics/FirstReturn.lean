@@ -87,7 +87,8 @@ noncomputable def firstReturn (p : Perm α) (s : ι ↪ α) : Perm ι := by
   dsimp only at e ⊢
   rw [(p.iterate_firstReturnTime_mem s i).choose_spec,
     (p.iterate_firstReturnTime_mem s j).choose_spec] at e
-  simpa only [last, ← iterate_succ_apply', Nat.succ_eq_add_one, Nat.sub_add_cancel (p.firstReturnTime_pos s _)] using e
+  simpa only [last, ← iterate_succ_apply', Nat.succ_eq_add_one,
+    Nat.sub_add_cancel (p.firstReturnTime_pos s _)] using e
 
 theorem firstReturn_apply (i : ι) : s (p.firstReturn s i) = p^[p.firstReturnTime s i] (s i) :=
   (p.iterate_firstReturnTime_mem s i).choose_spec
