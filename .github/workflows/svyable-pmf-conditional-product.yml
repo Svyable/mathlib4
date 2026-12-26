@@ -1,0 +1,67 @@
+name: Svyable PMF conditional product replay
+on:
+  push:
+    branches: ['ci/pmf-conditional-product']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-and-kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Exact head and Lean toolchain
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Focused source and support controls
+        run: |
+          set -euxo pipefail
+          lake exe cache get Mathlib/Probability/ProbabilityMassFunction/Constructions.lean
+          lake build Mathlib.Probability.ProbabilityMassFunction.ConditionalProduct
+          lake env lean -DwarningAsError=true Mathlib/Probability/ProbabilityMassFunction/ConditionalProduct.lean
+          if grep -nE '\b(sorry|admit|native_decide)\b|^[[:space:]]*axiom ' Mathlib/Probability/ProbabilityMassFunction/ConditionalProduct.lean; then exit 1; fi
+          cat > AuditConditionalProduct.lean <<'LEAN'
+          import Mathlib.Probability.ProbabilityMassFunction.ConditionalProduct
+          open scoped ENNReal Classical
+          open PMF
+          #print axioms PMF.map_eq_of_eq_on_support
+          #print axioms PMF.le_map_apply
+          #print axioms PMF.conditionalProduct_apply
+          #print axioms PMF.map_fst_conditionalProduct
+          #print axioms PMF.map_snd_conditionalProduct
+          #print axioms PMF.eq_of_mem_support_conditionalProduct
+          #print axioms PMF.exists_coupling_iff_map_eq
+          example :
+              conditionalProduct (pure (0 : ℕ)) (pure 0) id id rfl (1, 1) = 0 := by
+            rw [conditionalProduct_apply]
+            simp
+          example : ¬ ∃ r : PMF (Bool × Bool),
+              r.map Prod.fst = pure false ∧ r.map Prod.snd = pure true ∧
+                ∀ ab ∈ r.support, ab.1 = ab.2 := by
+            intro h
+            have he := (exists_coupling_iff_map_eq (pure false) (pure true) id id).1 h
+            rw [map_id, map_id] at he
+            have hz := congrArg (fun p : PMF Bool ↦ p false) he
+            simp at hz
+          LEAN
+          lake env lean -DwarningAsError=true AuditConditionalProduct.lean | tee audit.log
+          python3 - <<'PY'
+          import re
+          rows = re.findall(r"'(PMF\.[^']+)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)", open('audit.log').read())
+          assert len(rows) == 7, rows
+          for name, ax in rows:
+              assert set(filter(None,map(str.strip,ax.split(',')))) <= {'propext','Classical.choice','Quot.sound'}, (name,ax)
+          print("7 named standard-only audits")
+          PY
+      - name: Fresh kernel replay
+        run: |
+          set -euo pipefail
+          lake env leanexport Mathlib.Probability.ProbabilityMassFunction.ConditionalProduct -- \
+            PMF.map_eq_of_eq_on_support PMF.le_map_apply PMF.conditionalProduct_apply PMF.map_fst_conditionalProduct PMF.map_snd_conditionalProduct PMF.eq_of_mem_support_conditionalProduct PMF.exists_coupling_iff_map_eq > conditional-product.ndjson
+          lake env leanchecker --from-export conditional-product.ndjson
