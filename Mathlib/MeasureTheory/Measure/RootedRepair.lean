@@ -106,7 +106,7 @@ theorem exists_joint_le_budget {L : List (ScopeLaw V A × ℝ)} {S : Finset V}
       exact hwprob
     have hjprob : IsProbabilityMeasure j.toMeasure :=
       Measure.isProbabilityMeasure_of_map
-        (measurable_restrict₂ (π := A) (s := S) subset_union_left).aemeasurable
+        (measurable_restrict₂ (X := A) (s := S) subset_union_left).aemeasurable
     refine ⟨j, hjprob, ?_⟩
     intro s d hs
     rcases List.mem_cons.1 hs with he | hs
