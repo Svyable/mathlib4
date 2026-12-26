@@ -27,6 +27,27 @@ jobs:
           lake exe cache get Mathlib.MeasureTheory.Integral.Bochner.Basic Mathlib.Topology.Order.Compact Mathlib.Tactic.FieldSimp Mathlib.Tactic.Linarith Mathlib.Tactic.NormNum Mathlib.Tactic.Ring
           lake build Mathlib.MeasureTheory.Integral.Bochner.TwoPointMoment
           lake env lean -DwarningAsError=true Mathlib/MeasureTheory/Integral/Bochner/TwoPointMoment.lean
+      - name: Diagnose imported private proof receipt
+        run: |
+          set -euo pipefail
+          cat > /tmp/MetricPublic.lean <<'LEAN'
+          module
+          import Mathlib.Topology.MetricSpace.Pseudo.Defs
+          #print axioms PseudoMetricSpace.edist
+          #print axioms dist_nonneg
+          LEAN
+          lake env lean /tmp/MetricPublic.lean
+          cat > /tmp/MetricFull.lean <<'LEAN'
+          import Mathlib.Topology.MetricSpace.Pseudo.Defs
+          #print axioms PseudoMetricSpace.edist
+          #print axioms dist_nonneg
+          LEAN
+          lake env lean /tmp/MetricFull.lean
+          cp Mathlib/Topology/MetricSpace/Pseudo/Defs.lean /tmp/MetricSource.lean
+          printf '\n#print axioms dist_nonneg\n#print axioms PseudoMetricSpace.edist\n' >> /tmp/MetricSource.lean
+          lake env lean /tmp/MetricSource.lean
+          lake env leanchecker --verbose Mathlib.Topology.MetricSpace.Pseudo.Defs
+          lake env leanchecker --verbose Mathlib.MeasureTheory.Integral.Bochner.TwoPointMoment
       - name: Audit and replay
         run: |
           set -euo pipefail
