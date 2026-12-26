@@ -102,9 +102,9 @@ lemma CenteredPairBound.integral_le {x y : ι → ℝ} {c : ℝ}
       have hi := (integrable_const c).add (hx.const_mul a)
       have hab := integral_mono hy hi ha
       change (∫ i, y i ∂μ) ≤ ∫ i, c + a * x i ∂μ at hab
-      rwa [integral_add (integrable_const c) (hx.const_mul a), integral_const_mul,
-        hm, mul_zero, add_zero, integral_const, measure_univ, ENNReal.toReal_one,
-        one_smul] at hab
+      rw [integral_add (integrable_const c) (hx.const_mul a), integral_const_mul,
+        hm, mul_zero, add_zero] at hab
+      simpa using hab
     · have hn' (i : ι) : 0 ≤ -x i := neg_nonneg.mpr (le_of_not_gt (fun hi => hp ⟨i, hi⟩))
       have hz : (fun i => -x i) =ᵐ[μ] 0 :=
         (integral_eq_zero_iff_of_nonneg hn' hx.neg).mp (by rw [integral_neg, hm, neg_zero])
@@ -178,7 +178,7 @@ noncomputable def centeredPairMeasure (i j : ι) (t : ℝ) : Measure ι :=
 omit [MeasurableSingletonClass ι] in
 lemma centeredPairMeasure_univ (i j : ι) (t : ℝ) (ht : 0 ≤ t) (ht1 : t ≤ 1) :
     centeredPairMeasure i j t univ = 1 := by
-  simp only [centeredPairMeasure, MeasureTheory.add_apply, MeasureTheory.smul_apply,
+  simp only [centeredPairMeasure, add_apply, smul_apply,
     Measure.dirac_apply_of_mem (mem_univ _), smul_eq_mul, mul_one]
   rw [← ENNReal.ofReal_add ht (sub_nonneg.mpr ht1)]
   norm_num
