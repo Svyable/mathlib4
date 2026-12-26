@@ -1,0 +1,76 @@
+name: Compact centered moment audit
+on:
+  pull_request:
+    paths:
+      - 'Mathlib/MeasureTheory/Integral/Bochner/TwoPointMoment.lean'
+      - '.github/workflows/compact-centered-moment.yml'
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Exact head and pinned Lean
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          curl --retry 4 --retry-all-errors -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build warning-fatal source
+        run: |
+          set -euo pipefail
+          if grep -nE '\b(sorry|admit|native_decide)\b|^[[:space:]]*axiom ' Mathlib/MeasureTheory/Integral/Bochner/TwoPointMoment.lean; then exit 1; fi
+          lake exe cache get Mathlib.MeasureTheory.Integral.Bochner.Basic Mathlib.Topology.Order.Compact Mathlib.Tactic.FieldSimp Mathlib.Tactic.Linarith Mathlib.Tactic.NormNum Mathlib.Tactic.Ring
+          lake build Mathlib.MeasureTheory.Integral.Bochner.TwoPointMoment
+          lake env lean -DwarningAsError=true Mathlib/MeasureTheory/Integral/Bochner/TwoPointMoment.lean
+      - name: Full-import audit and complete export replay
+        run: |
+          set -euo pipefail
+          cat > /tmp/AuditFull.lean <<'LEAN'
+          import Mathlib.MeasureTheory.Integral.Bochner.TwoPointMoment
+          #print axioms MeasureTheory.CenteredPairBound.exists_affine_majorant
+          #print axioms MeasureTheory.CenteredPairBound.integral_le
+          #print axioms MeasureTheory.integral_eq_affine_bound_iff
+          #print axioms MeasureTheory.integral_eq_one_sided_bound_iff
+          #print axioms MeasureTheory.centeredPairMeasure_one
+          #print axioms MeasureTheory.exists_max_centered_pair
+          #print axioms MeasureTheory.centeredPairMeasure_univ
+          #print axioms MeasureTheory.integrable_centeredPairMeasure
+          #print axioms MeasureTheory.integral_centeredPairMeasure
+          #print axioms MeasureTheory.exists_optimal_centeredPairMeasure
+          LEAN
+          lake env lean /tmp/AuditFull.lean
+          lake env leanexport Mathlib.MeasureTheory.Integral.Bochner.TwoPointMoment -- MeasureTheory.CenteredPairBound.exists_affine_majorant MeasureTheory.CenteredPairBound.integral_le MeasureTheory.integral_eq_affine_bound_iff MeasureTheory.integral_eq_one_sided_bound_iff MeasureTheory.centeredPairMeasure_one MeasureTheory.exists_max_centered_pair MeasureTheory.centeredPairMeasure_univ MeasureTheory.integrable_centeredPairMeasure MeasureTheory.integral_centeredPairMeasure MeasureTheory.exists_optimal_centeredPairMeasure > /tmp/moment.export
+          lake env leanchecker --silent --from-export /tmp/moment.export
+          lake check --from-export /tmp/moment.export
+      - name: Audit and replay
+        run: |
+          set -euo pipefail
+          cat > /tmp/Audit.lean <<'LEAN'
+          module
+          import Mathlib.MeasureTheory.Integral.Bochner.TwoPointMoment
+          #print axioms MeasureTheory.CenteredPairBound.exists_affine_majorant
+          #print axioms MeasureTheory.CenteredPairBound.integral_le
+          #print axioms MeasureTheory.integral_eq_affine_bound_iff
+          #print axioms MeasureTheory.integral_eq_one_sided_bound_iff
+          #print axioms MeasureTheory.centeredPairMeasure_one
+          #print axioms MeasureTheory.exists_max_centered_pair
+          #print axioms MeasureTheory.centeredPairMeasure_univ
+          #print axioms MeasureTheory.integrable_centeredPairMeasure
+          #print axioms MeasureTheory.integral_centeredPairMeasure
+          #print axioms MeasureTheory.exists_optimal_centeredPairMeasure
+          LEAN
+          lake env lean /tmp/Audit.lean | tee audit.log
+          python3 - <<'PYTHON'
+          import re
+          rows = re.findall(r"'([^']+)' (?:depends on axioms:\s*\[([^\]]*)\]|does not depend on any axioms)", open('audit.log').read())
+          assert len(rows)==10, rows
+          for n, deps in rows:
+              assert set(filter(None, map(str.strip, deps.split(',')))) <= {'propext','Classical.choice','Quot.sound'}, (n,deps)
+          print(f"{len(rows)} standard-only audits verified")
+          PYTHON
+          lake env leanchecker --silent --from-export /tmp/moment.export
