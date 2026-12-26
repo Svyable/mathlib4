@@ -58,6 +58,9 @@ theorem two_leaf_star_single_repair :
   have hm : twoLeafStarCentre.real Set.univ = (Measure.dirac false).real Set.univ := by
     rw [twoLeafStarCentre, measureReal_add_apply]
     norm_num [measureReal_def, smul_apply]
+  have hfinCentre : IsFiniteMeasure twoLeafStarCentre := by
+    unfold twoLeafStarCentre
+    infer_instance
   obtain ⟨ρ, hfin, hp, hq, hcost, _⟩ :=
     exists_measure_complement_preserving_replacement twoLeafStarCentre (Measure.dirac false) hm
   refine ⟨ρ, hfin, hp, hq, ?_⟩
