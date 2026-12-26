@@ -141,7 +141,9 @@ theorem exists_joint_allocated_charge
         (w.map (restrict₂ (π := A) (scope_subset_union (List.mem_map_of_mem hr)))).toMeasure
       rw [hmap]
       exact hφprob
-    exact Measure.isProbabilityMeasure_of_map (measurable_restrict₂ _).aemeasurable
+    exact Measure.isProbabilityMeasure_of_map
+      (f := restrict₂ (π := A) (scope_subset_union (List.mem_map_of_mem hr)))
+      (measurable_restrict₂ _).aemeasurable
   · intro r hr
     have hf : φ r ∈ L.map φ := List.mem_map_of_mem hr
     refine ⟨scope_subset_union (r := φ r) hf, ?_⟩
