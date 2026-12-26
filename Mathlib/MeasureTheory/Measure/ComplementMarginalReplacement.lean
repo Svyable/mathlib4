@@ -6,7 +6,7 @@ Authors: Sven Hardy Benson
 module
 
 public import Mathlib.Algebra.BigOperators.Field
-public import Mathlib.MeasureTheory.Measure.Prod
+public import Mathlib.MeasureTheory.Measure.Dirac.Basic
 public import Mathlib.MeasureTheory.Measure.Real
 
 /-!

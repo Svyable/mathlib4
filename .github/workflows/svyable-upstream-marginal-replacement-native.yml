@@ -22,7 +22,7 @@ jobs:
       - name: Native Mathlib build and strict source
         run: |
           set -euxo pipefail
-          lake exe cache get Mathlib/MeasureTheory/Measure/Prod.lean Mathlib/MeasureTheory/Measure/Real.lean Mathlib/Algebra/BigOperators/Field.lean
+          lake exe cache get Mathlib/MeasureTheory/Measure/Dirac/Basic.lean Mathlib/MeasureTheory/Measure/Real.lean Mathlib/Algebra/BigOperators/Field.lean
           lake build Mathlib.MeasureTheory.Measure.ComplementMarginalReplacement
           lake env lean -DwarningAsError=true Mathlib/MeasureTheory/Measure/ComplementMarginalReplacement.lean
           if grep -nE '\b(sorry|admit|native_decide)\b|^[[:space:]]*axiom ' Mathlib/MeasureTheory/Measure/ComplementMarginalReplacement.lean; then exit 1; fi
@@ -51,7 +51,7 @@ jobs:
             have h := hmin η hη
             rw [Measure.map_dirac' measurable_fst, Fintype.sum_bool] at h
             norm_num [measureReal_def] at h
-            exact h
+            simpa [measureReal_def] using h
           example : ∃ ρ : Measure (Bool × Bool), IsFiniteMeasure ρ ∧
               ρ.map Prod.fst = 0 ∧ ρ.map Prod.snd = 0 ∧
               (∑ z, |ρ.real {z} - (0 : Measure (Bool × Bool)).real {z}|) = 0 := by
