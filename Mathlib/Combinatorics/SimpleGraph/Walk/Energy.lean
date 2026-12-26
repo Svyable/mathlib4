@@ -9,6 +9,8 @@ public import Mathlib.Algebra.BigOperators.Fin
 public import Mathlib.Algebra.Order.Field.Basic
 public import Mathlib.Combinatorics.SimpleGraph.Walk.Basic
 
+import Mathlib.Algebra.Order.BigOperators.Ring.Finset
+
 /-!
 # Energy along a graph walk
 
