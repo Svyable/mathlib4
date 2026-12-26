@@ -11,7 +11,7 @@ public import Mathlib.Probability.ProbabilityMassFunction.Constructions
 # Conditional products of probability mass functions
 
 Two probability mass functions with the same pushforward to a common space
-admit a coupling supported on pairs with equal images. The conditional product
+have a coupling supported on pairs with equal images. The conditional product
 constructs this coupling, with zero mass on null fibers.
 -/
 
