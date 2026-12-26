@@ -1,0 +1,44 @@
+name: Connected PSD sign balance exact source replay
+on:
+  push:
+    branches: ['ci/connected-psd-sign-balance']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ed8a800a66108c70b1ae790063e33bee71862163
+      - name: Exact source head and Lean
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "ed8a800a66108c70b1ae790063e33bee71862163"
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Warning-fatal source build and replay
+        run: |
+          set -euxo pipefail
+          lake exe cache get Mathlib/Analysis/CStarAlgebra/Matrix.lean Mathlib/Analysis/Matrix/PosDef.lean Mathlib/Combinatorics/SimpleGraph/Connectivity/Connected.lean
+          lake build Mathlib.Analysis.Matrix.SignBalance
+          lake env lean -DwarningAsError=true Mathlib/Analysis/Matrix/SignBalance.lean
+          if grep -nE '\b(sorry|admit|native_decide)\b|^[[:space:]]*axiom ' Mathlib/Analysis/Matrix/SignBalance.lean; then exit 1; fi
+          cat > /tmp/SignBalanceAudit.lean <<'LEAN'
+          import Mathlib.Analysis.Matrix.SignBalance
+          #print axioms Matrix.IsSignBalanced.l2_opNorm_map_abs_eq
+          #print axioms Matrix.PosSemidef.isSignBalanced_of_l2_opNorm_map_abs_eq
+          #print axioms Matrix.PosSemidef.l2_opNorm_map_abs_eq_iff_isSignBalanced
+          LEAN
+          lake env lean -DwarningAsError=true /tmp/SignBalanceAudit.lean | tee audit.log
+          python3 - <<'PY'
+          import re
+          rows=re.findall(r"'([^']+)' (?:depends on axioms:\s*\[([^\]]*)\]|does not depend on any axioms)",open("audit.log").read())
+          assert len(rows)==3,rows
+          for n,a in rows:
+              assert set(filter(None,map(str.strip,a.split(",")))) <= {"propext","Classical.choice","Quot.sound"},(n,a)
+          PY
+          lake env leanchecker --verbose Mathlib.Analysis.Matrix.SignBalance
