@@ -74,4 +74,8 @@ jobs:
           print("Public import standard-only audits:",len(rows))
           PY
       - name: Independent module kernel replay
-        run: lake env leanchecker --fresh Mathlib.GroupTheory.Perm.Cycle.Return
+        run: |
+          set -euo pipefail
+          lake env leanexport Mathlib.GroupTheory.Perm.Cycle.Return -- Equiv.Perm.firstReturnTime_pos Equiv.Perm.firstReturnTime_mem Equiv.Perm.firstReturnTime_le Equiv.Perm.not_mem_of_lt_firstReturnTime Equiv.Perm.firstReturnMap_injective Equiv.Perm.firstReturnPerm Equiv.Perm.mem_returnSaturation Equiv.Perm.returnSegmentEquiv Equiv.Perm.sum_firstReturnTime_eq_card_saturation Equiv.Perm.sum_firstReturnTime_le_card Equiv.Perm.sum_firstReturnTime_sub_one_le Equiv.Perm.firstReturnTime_le_card_sub_card_add_one Equiv.Perm.card_longReturnStarts_mul_le Equiv.Perm.card_longReturnStarts_le > /tmp/return.fresh.export
+          lake env leanchecker --silent --from-export /tmp/return.fresh.export
+          lake check --from-export /tmp/return.fresh.export
