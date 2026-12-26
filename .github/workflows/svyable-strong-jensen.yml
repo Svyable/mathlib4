@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Exact head and Lean toolchain
@@ -33,7 +33,7 @@ jobs:
           open Finset
           #print axioms StrongConvexOn.map_sum_le
           #print axioms StrongConcaveOn.le_map_sum
-          def w (_ : Fin 2) : ℝ := 1 / 2
+          noncomputable def w (_ : Fin 2) : ℝ := 1 / 2
           def p (i : Fin 2) : ℝ := if i = 0 then -1 else 3
           theorem hquad : StrongConvexOn (Set.univ : Set ℝ) 2 (fun x => x^2) := by
             rw [strongConvexOn_iff_convex]
