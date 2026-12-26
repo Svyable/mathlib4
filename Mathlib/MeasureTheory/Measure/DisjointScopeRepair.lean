@@ -25,7 +25,7 @@ noncomputable section
 variable {V : Type*} {A : V → Type*} [DecidableEq V] [∀ i, MeasurableSpace (A i)]
   [∀ i, Fintype (A i)] [∀ i, MeasurableSingletonClass (A i)]
 
-omit [∀ i, Fintype (A i)] [∀ i, MeasurableSingletonClass (A i)] in
+omit [DecidableEq V] [∀ i, Fintype (A i)] [∀ i, MeasurableSingletonClass (A i)] in
 private theorem map_restrict_twice {S T U : Finset V}
     (μ : FiniteMeasure ((i : U) → A i)) (hST : S ⊆ T) (hTU : T ⊆ U) :
     (μ.map (restrict₂ hTU)).map (restrict₂ hST) = μ.map (restrict₂ (hST.trans hTU)) := by
@@ -67,21 +67,22 @@ theorem exists_union_disjoint_marginal_replacement (S T : Finset V) (h : Disjoin
     simpa [Function.comp_def] using he.symm
   let μ' := μ.toMeasure.map e.symm
   have hμ' : μ'.real Set.univ = ν.toMeasure.real Set.univ := by
-    dsimp [μ']
-    rw [map_measureReal_apply e.symm.measurable MeasurableSet.univ, Set.preimage_univ, hm]
+    dsimp only [μ']
+    rw [map_measureReal_apply e.symm.measurable MeasurableSet.univ, Set.preimage_univ]
+    exact hm
   obtain ⟨ρ', hf, hp, hq, hc⟩ := exists_measure_complement_preserving_replacement μ'
     ν.toMeasure hμ'
   let ρ : FiniteMeasure ((i : ↥(S ∪ T)) → A i) := ⟨ρ'.map e, inferInstance⟩
   have hμback : μ'.map e = μ.toMeasure := by
-    dsimp [μ']
+    dsimp only [μ']
     rw [Measure.map_map e.measurable e.symm.measurable]
     have he : (e : _ → _) ∘ e.symm = id := funext e.apply_symm_apply
     rw [he, Measure.map_id]
   have hp' : μ'.map Prod.fst = (μ.map l).toMeasure := by
-    dsimp [μ']
+    dsimp only [μ']
     rw [FiniteMeasure.toMeasure_map, Measure.map_map measurable_fst e.symm.measurable, hls]
   have hq' : μ'.map Prod.snd = (μ.map r).toMeasure := by
-    dsimp [μ']
+    dsimp only [μ']
     rw [FiniteMeasure.toMeasure_map, Measure.map_map measurable_snd e.symm.measurable, hrs]
   have hleft : ρ.map l = ν := by
     apply toMeasure_injective
@@ -109,7 +110,7 @@ theorem exists_scope_complement_replacement (S T : Finset V) (hT : T ⊆ S)
     (hm : μ.toMeasure.real Set.univ = ν.toMeasure.real Set.univ) :
     ∃ ρ : FiniteMeasure ((i : S) → A i),
       ρ.map (restrict₂ hT) = ν ∧
-      ρ.map (restrict₂ sdiff_subset) = μ.map (restrict₂ sdiff_subset) ∧
+      ρ.map (restrict₂ (π := A) (s := S \ T) sdiff_subset) = μ.map (restrict₂ sdiff_subset) ∧
       (∑ z, |ρ.toMeasure.real {z} - μ.toMeasure.real {z}|) =
         ∑ x, |ν.toMeasure.real {x} - (μ.map (restrict₂ hT)).toMeasure.real {x}| := by
   classical
@@ -121,7 +122,8 @@ theorem exists_scope_complement_replacement (S T : Finset V) (hT : T ⊆ S)
   let m := μ.map (restrict₂ (π := A) hus)
   have hmass : m.toMeasure.real Set.univ = ν.toMeasure.real Set.univ := by
     change (μ.toMeasure.map (restrict₂ (π := A) hus)).real Set.univ = _
-    rw [map_measureReal_apply (measurable_restrict₂ _) MeasurableSet.univ, Set.preimage_univ, hm]
+    rw [map_measureReal_apply (measurable_restrict₂ _) MeasurableSet.univ, Set.preimage_univ]
+    exact hm
   obtain ⟨v, hvL, hvR, hvC⟩ := exists_union_disjoint_marginal_replacement T U hd m ν hmass
   let ρ := v.map (restrict₂ (π := A) hsu)
   have hL : ρ.map (restrict₂ hT) = ν := by
