@@ -1,0 +1,57 @@
+name: Native two-leaf star upstream followup preflight
+on:
+  push:
+    branches: ['ci/upstream-native-star-followup']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-and-kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pin and toolchain
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Native Mathlib build and strict source
+        run: |
+          set -euxo pipefail
+          lake exe cache get Mathlib/MeasureTheory/Measure/Dirac/Basic.lean Mathlib/MeasureTheory/Measure/Real.lean Mathlib/Algebra/BigOperators/Field.lean
+          lake build Mathlib.MeasureTheory.Measure.TwoLeafStarSharpness
+          lake env lean -DwarningAsError=true Mathlib/MeasureTheory/Measure/TwoLeafStarSharpness.lean
+          if grep -nE '\b(sorry|admit|native_decide)\b|^[[:space:]]*axiom ' Mathlib/MeasureTheory/Measure/TwoLeafStarSharpness.lean; then exit 1; fi
+      - name: Native star exact lower, witness, and single-repair client
+        run: |
+          set -euxo pipefail
+          cat > AuditReplacement.lean <<'LEAN'
+          import Mathlib.MeasureTheory.Measure.TwoLeafStarSharpness
+          open MeasureTheory MeasureTheory.Measure
+          #print axioms MeasureTheory.two_leaf_star_single_repair
+          #print axioms MeasureTheory.two_leaf_star_native_lower
+          #print axioms MeasureTheory.two_leaf_star_native_attains
+          LEAN
+          lake env lean -DwarningAsError=true AuditReplacement.lean | tee audit.log
+          python3 - <<'PY'
+          import re
+          rows = re.findall(r"'(MeasureTheory\.[^']+)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)", open('audit.log').read())
+          assert len(rows) == 3, rows
+          for name, ax in rows:
+              assert set(filter(None,map(str.strip,ax.split(',')))) <= {'propext','Classical.choice','Quot.sound'}, (name,ax)
+          print("3 named standard-only audits")
+          PY
+      - name: Fresh export kernel replay
+        run: |
+          set -euxo pipefail
+          lake env leanexport Mathlib.MeasureTheory.Measure.TwoLeafStarSharpness -- MeasureTheory.two_leaf_star_single_repair MeasureTheory.two_leaf_star_native_lower MeasureTheory.two_leaf_star_native_attains > replacement.ndjson
+          lake env leanchecker --from-export replacement.ndjson
+      - name: Native aggregator and text style checks
+        run: |
+          set -euxo pipefail
+          lake exe mk_all --check --lib Mathlib --git
+          lake exe lint-style Mathlib
