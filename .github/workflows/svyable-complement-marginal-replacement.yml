@@ -39,8 +39,8 @@ jobs:
             obtain ⟨ρ, hfin, hp, hq, hcost⟩ := exists_measure_complement_preserving_replacement
               (dirac (false, true)) (dirac true) (by simp [measureReal_def])
             refine ⟨ρ, hfin, hp, ?_, ?_⟩
-            · simpa [Measure.map_dirac measurable_snd] using hq
-            · rw [hcost, Measure.map_dirac measurable_fst, Fintype.sum_bool]
+            · simpa [Measure.map_dirac' measurable_snd] using hq
+            · rw [hcost, Measure.map_dirac' measurable_fst, Fintype.sum_bool]
               norm_num [measureReal_def]
           LEAN
           lake env lean -DwarningAsError=true AuditConditionalProduct.lean | tee audit.log
