@@ -35,6 +35,7 @@ private theorem half_add_measureReal (μ ν : Measure γ) [IsFiniteMeasure μ] [
   rw [measureReal_def, smul_apply, ENNReal.toReal_smul,
     ← measureReal_def, measureReal_add_apply]
   norm_num [NNReal.smul_def, smul_eq_mul, div_eq_mul_inv, mul_comm]
+  ring
 
 private theorem abs_midpoint_left (x y : ℝ) : |(x + y) / 2 - x| = |x - y| / 2 := by
   rw [show (x + y) / 2 - x = (y - x) / 2 by ring, abs_div, abs_sub_comm y x,
@@ -66,7 +67,7 @@ theorem exists_balanced_separator_coupling (μ : Measure α) (ν : Measure β)
   have htarget (c : γ) (h : τ.real {c} ≠ 0) :
       (μ.map f).real {c} ≠ 0 ∨ (ν.map g).real {c} ≠ 0 := by
     by_contra hc
-    push_neg at hc
+    push Not at hc
     exact h (by rw [hτ, hc.1, hc.2, add_zero, zero_div])
   obtain ⟨p, hpfin, hp, hpcost, _⟩ :=
     exists_measure_repair μ τ f hf (fun c hc ↦ (hcover c (htarget c hc)).1)
@@ -77,9 +78,9 @@ theorem exists_balanced_separator_coupling (μ : Measure α) (ν : Measure β)
   have hρmapfin : IsFiniteMeasure (ρ.map Prod.fst) := by rw [hρp]; infer_instance
   have hρfin := Measure.isFiniteMeasure_of_map (μ := ρ) measurable_fst.aemeasurable
   refine ⟨ρ, hρfin, hρ, ?_, ?_⟩
-  · rw [hρp, hpcost, ← sum_div]
+  · rw [hρp, hpcost, sum_div]
     exact sum_congr rfl fun c _ ↦ by rw [hτ, abs_midpoint_left]
-  · rw [hρq, hqcost, ← sum_div]
+  · rw [hρq, hqcost, sum_div]
     exact sum_congr rfl fun c _ ↦ by rw [hτ, abs_midpoint_right]
 
 /-- The original separator discrepancy is a lower bound on the sum of the two local
@@ -155,7 +156,9 @@ theorem exists_union_repair_le_parent (S T P : Finset V) (hP : P ⊆ S)
     _ ≤ ∑ b, (|(u.map f).toMeasure.real {b} - (p.map f).toMeasure.real {b}| +
         |(p.map f).toMeasure.real {b} - (q.map g).toMeasure.real {b}|) :=
       sum_le_sum fun b _ ↦ abs_sub_le _ _ _
-    _ ≤ _ := by rw [sum_add_distrib]; exact add_le_add_right hcontract _
+    _ ≤ _ := by
+      rw [sum_add_distrib]
+      exact add_le_add hcontract le_rfl
 
 end FiniteMeasure
 
