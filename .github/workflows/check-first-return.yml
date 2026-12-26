@@ -25,4 +25,9 @@ jobs:
           use-mathlib-cache: false
       - run: lake exe cache get Mathlib/Data/Fintype/BigOperators.lean Mathlib/Dynamics/PeriodicPts/Lemmas.lean
       - run: lake build Mathlib.Dynamics.FirstReturn
-      - run: lake env leanchecker --verbose Mathlib.Dynamics.FirstReturn
+      - name: Export and replay the public declarations
+        run: |
+          set -euo pipefail
+          lake env leanexport Mathlib.Dynamics.FirstReturn -- Function.Injective.injective_iterate_sigma Equiv.Perm.firstReturnTime Equiv.Perm.firstReturnTime_pos Equiv.Perm.iterate_firstReturnTime_mem Equiv.Perm.firstReturnTime_le Equiv.Perm.injective_iterate_firstReturnTime Equiv.Perm.firstReturn Equiv.Perm.firstReturn_apply Equiv.Perm.sum_firstReturnTime_le_card > /tmp/first.export
+          lake env leanchecker --silent --from-export /tmp/first.export
+          lake check --from-export /tmp/first.export
