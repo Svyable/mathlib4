@@ -107,7 +107,9 @@ lemma Submodule.iUnion_ssubset_of_forall_ne_top_of_card_le (s : Finset ι)
   have cover : ∀ z : M, ∃ i ∈ s, z ∈ p i := by
     intro z
     have hz : z ∈ ⋃ i ∈ s, (p i : Set M) := by rw [h]; trivial
-    simpa only [mem_iUnion] using hz
+    obtain ⟨i, hi⟩ := mem_iUnion.mp hz
+    obtain ⟨his, hip⟩ := mem_iUnion.mp hi
+    exact ⟨i, his, hip⟩
   have hxj : x ∈ p j := by
     obtain ⟨i, hi, hm⟩ := cover x
     by_cases he : i = j
