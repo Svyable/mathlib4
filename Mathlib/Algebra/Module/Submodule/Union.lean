@@ -82,6 +82,84 @@ lemma Submodule.iUnion_ssubset_of_forall_ne_top_of_card_lt (s : Finset ι) (p : 
     replace ht : x ∈ p k := by convert sub_mem ht₁ ((p k).smul_mem t₁ ht); simp
     simpa using! ⟨k, hk, ht⟩
 
+/-- At most as many proper submodules as field elements cannot cover a vector space.
+The endpoint is included because a projective pencil supplies one additional test point. -/
+lemma Submodule.iUnion_ssubset_of_forall_ne_top_of_card_le (s : Finset ι)
+    (p : ι → Submodule K M) (h₁ : ∀ i, p i ≠ ⊤) (h₂ : s.card ≤ ENat.card K) :
+    ⋃ i ∈ s, (p i : Set M) ⊂ univ := by
+  classical
+  rcases s.eq_empty_or_nonempty with rfl | ⟨j, hj⟩
+  · simp
+  let S := s.erase j
+  have hS : (S.card : ENat) < ENat.card K := by
+    refine lt_of_lt_of_le ?_ h₂
+    exact_mod_cast Finset.card_erase_lt_of_mem hj
+  obtain ⟨x, hx⟩ : ∃ x : M, x ∉ ⋃ i ∈ S, (p i : Set M) := by
+    by_contra! h
+    apply ssubset_univ_iff.mp (iUnion_ssubset_of_forall_ne_top_of_card_lt S p h₁ hS)
+    ext z
+    simp [h z]
+  have hx' : ∀ i ∈ S, x ∉ p i := by
+    intro i hi hm
+    exact hx (mem_iUnion.mpr ⟨i, mem_iUnion.mpr ⟨hi, hm⟩⟩)
+  rw [ssubset_univ_iff]
+  intro h
+  have cover : ∀ z : M, ∃ i ∈ s, z ∈ p i := by
+    intro z
+    have hz : z ∈ ⋃ i ∈ s, (p i : Set M) := by rw [h]; trivial
+    simpa only [mem_iUnion] using hz
+  have hxj : x ∈ p j := by
+    obtain ⟨i, hi, hm⟩ := cover x
+    by_cases he : i = j
+    · rwa [he] at hm
+    · exact (hx' i (Finset.mem_erase.mpr ⟨he, hi⟩) hm).elim
+  obtain ⟨y, hy⟩ : ∃ y : M, y ∉ p j := by
+    specialize h₁ j
+    contrapose! h₁
+    ext z
+    simp [h₁ z]
+  let probe (t : K) : M := if t = 0 then y else x + t • y
+  have hpj : ∀ t, probe t ∉ p j := by
+    intro t ht
+    by_cases ht0 : t = 0
+    · exact hy (by simpa [probe, ht0] using ht)
+    · have ht' : x + t • y ∈ p j := by simpa [probe, ht0] using ht
+      rw [(p j).add_mem_iff_right hxj, (p j).smul_mem_iff ht0] at ht'
+      exact hy ht'
+  choose f hf hf' using fun t : K => cover (probe t)
+  have hfne : ∀ t, f t ≠ j := by
+    intro t he
+    exact hpj t (by simpa only [he] using hf' t)
+  let F : K → ↥S := fun t => ⟨f t, Finset.mem_erase.mpr ⟨hfne t, hf t⟩⟩
+  have hF : Injective F := by
+    intro t u htu
+    have hfu : f t = f u := congrArg Subtype.val htu
+    have ht := hf' t
+    have hu : probe u ∈ p (f t) := by rw [hfu]; exact hf' u
+    have hxi := hx' (f t) (Finset.mem_erase.mpr ⟨hfne t, hf t⟩)
+    by_contra! htu'
+    by_cases ht0 : t = 0
+    · have hu0 : u ≠ 0 := by intro hu0; exact htu' (ht0.trans hu0.symm)
+      have hym : y ∈ p (f t) := by simpa [probe, ht0] using ht
+      have hu' : x + u • y ∈ p (f t) := by simpa [probe, hu0] using hu
+      rw [(p (f t)).add_mem_iff_left ((p (f t)).smul_mem u hym)] at hu'
+      exact hxi hu'
+    · have ht' : x + t • y ∈ p (f t) := by simpa [probe, ht0] using ht
+      by_cases hu0 : u = 0
+      · have hym : y ∈ p (f t) := by simpa [probe, hu0] using hu
+        rw [(p (f t)).add_mem_iff_left ((p (f t)).smul_mem t hym)] at ht'
+        exact hxi ht'
+      · have hu' : x + u • y ∈ p (f t) := by simpa [probe, hu0] using hu
+        have hd : (t - u) • y ∈ p (f t) := by
+          convert (p (f t)).sub_mem ht' hu' using 1
+          module
+        have hym := ((p (f t)).smul_mem_iff (sub_ne_zero.mpr htu')).mp hd
+        rw [(p (f t)).add_mem_iff_left ((p (f t)).smul_mem t hym)] at ht'
+        exact hxi ht'
+  have hcard := ENat.card_le_card_of_injective hF
+  rw [ENat.card_eq_coe_fintype_card (α := ↥S), Fintype.card_coe] at hcard
+  exact (not_le_of_gt hS) hcard
+
 variable [Finite ι] [Infinite K]
 
 lemma Submodule.exists_forall_notMem_of_forall_ne_top (p : ι → Submodule K M) (h : ∀ i, p i ≠ ⊤) :
