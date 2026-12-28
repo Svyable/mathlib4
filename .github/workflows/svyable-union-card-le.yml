@@ -1,0 +1,42 @@
+name: Submodule union sharp cardinality native replay
+on:
+  push:
+    branches: [verify/submodule-union-card-le]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d9037f935714f51ef92cd0082620b6040e8f1dfa
+          persist-credentials: false
+      - name: Install pinned Lean
+        run: |
+          curl -fL --retry 4 https://releases.lean-lang.org/lean4/v4.38.0-rc2/lean-4.38.0-rc2-linux.tar.zst -o "$RUNNER_TEMP/lean.tar.zst"
+          tar --zstd -xf "$RUNNER_TEMP/lean.tar.zst" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/lean-4.38.0-rc2-linux/bin" >> "$GITHUB_PATH"
+      - name: Verify exact native source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "d9037f935714f51ef92cd0082620b6040e8f1dfa"
+          lake exe cache get Mathlib/Algebra/Module/Submodule/Union.lean
+          lake build Mathlib.Algebra.Module.Submodule.Union -- -DwarningAsError=true
+          lake env lean -DwarningAsError=true Mathlib/Algebra/Module/Submodule/Union.lean
+          cat > /tmp/CheckUnion.lean <<'EOF'
+          import Mathlib.Algebra.Module.Submodule.Union
+          #print axioms Submodule.iUnion_ssubset_of_forall_ne_top_of_card_le
+          EOF
+          lake env lean -DwarningAsError=true /tmp/CheckUnion.lean | tee /tmp/union-axioms.log
+          python3 - <<'PY'
+          import re
+          s=open('/tmp/union-axioms.log').read()
+          g=re.findall(r"depends on axioms: \[([^\]]*)\]",s)
+          assert len(g)+len(re.findall(r'does not depend on any axioms',s))==1,s
+          for a in g:
+              assert set(x.strip() for x in a.split(',')) <= {'propext','Classical.choice','Quot.sound'},a
+          PY
+          lake env leanchecker -v Mathlib.Algebra.Module.Submodule.Union
