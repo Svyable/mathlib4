@@ -5,6 +5,9 @@ import Mathlib.Data.Finsupp.Multiset
 import Mathlib.Data.Sym.Card
 import Mathlib.Dynamics.PeriodicPts.Defs
 
+import Mathlib.SetTheory.Cardinal.Finite
+import Mathlib.Data.Fintype.Option
+
 open Finset
 namespace Equiv.Perm
 variable {α : Type*} [Fintype α] (S : Finset α)
@@ -29,7 +32,7 @@ private theorem attain (d : S → ℕ) (h : ∑ x, (d x + 1) ≤ Fintype.card α
   have step (k : ℕ) (hk : k ≤ d x) :
       (p ^ k) x.val = j ⟨x, ⟨k, Nat.lt_succ_of_le hk⟩⟩ := by
     induction k with
-    | zero => simpa using (show x.val = j (z x) from (hσ x).symm)
+    | zero => rw [pow_zero, one_apply]; exact (hσ x).symm
     | succ k ih =>
       rw [pow_succ', mul_apply, ih (by omega), hp]
       change j ⟨x, finRotate (d x + 1) ⟨k, by omega⟩⟩ = _
@@ -81,6 +84,16 @@ theorem period_client (t : S → ℕ) (ht : ∀ x, 0 < t x)
   apply p.firstReturnTime_le S x (ha.minimalPeriod_pos (ht x))
   rw [coe_pow, Function.iterate_minimalPeriod]
   exact x.property
+
+/-- A prescribed return profile can simultaneously prescribe all periodic point
+sets on the marked labels, even when some periods repeat. -/
+theorem period_sets (t : S → ℕ) (ht : ∀ x, 0 < t x)
+    (h : ∑ x, t x ≤ Fintype.card α) :
+    ∃ p : Perm α, p.firstReturnTime S = t ∧
+      ∀ (x : S) (n : ℕ), x.val ∈ Function.ptsOfPeriod (⇑p) n ↔ t x ∣ n := by
+  obtain ⟨p, hp⟩ := period_client S t ht h
+  refine ⟨p, funext fun x => (hp x).1, fun x n => ?_⟩
+  rw [Function.mem_ptsOfPeriod, Function.isPeriodicPt_iff_minimalPeriod_dvd, (hp x).2]
 
 private theorem mass (t : S → ℕ) (ht : ∀ x, 0 < t x) :
     (∑ x, (t x - 1)) + S.card = ∑ x, t x := by
@@ -141,4 +154,5 @@ theorem spectrum_card :
 #print axioms realizable_iff
 #print axioms spectrum_card
 #print axioms period_client
+#print axioms period_sets
 end Equiv.Perm
