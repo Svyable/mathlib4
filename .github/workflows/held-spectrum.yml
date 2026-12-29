@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -40,7 +40,7 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/held"
           mkdir -p "$out"
-          lake env lean -o "$out/Spectrum.olean" Spectrum.lean 2>&1 | tee "$out/audit.log"
+          lake env lean -DwarningAsError=true -o "$out/Spectrum.olean" Spectrum.lean 2>&1 | tee "$out/audit.log"
           python3 - "$out/audit.log" <<'PY'
           import re, sys
           log = open(sys.argv[1]).read()
