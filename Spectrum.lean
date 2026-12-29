@@ -4,7 +4,6 @@ import Mathlib.Logic.Equiv.Fin.Rotate
 import Mathlib.Data.Finsupp.Multiset
 import Mathlib.Data.Sym.Card
 import Mathlib.Dynamics.PeriodicPts.Defs
-
 import Mathlib.SetTheory.Cardinal.Finite
 import Mathlib.Data.Fintype.Option
 
@@ -95,6 +94,7 @@ theorem period_sets (t : S → ℕ) (ht : ∀ x, 0 < t x)
   refine ⟨p, funext fun x => (hp x).1, fun x n => ?_⟩
   rw [Function.mem_ptsOfPeriod, Function.isPeriodicPt_iff_minimalPeriod_dvd, (hp x).2]
 
+omit [Fintype α] in
 private theorem mass (t : S → ℕ) (ht : ∀ x, 0 < t x) :
     (∑ x, (t x - 1)) + S.card = ∑ x, t x := by
   calc
