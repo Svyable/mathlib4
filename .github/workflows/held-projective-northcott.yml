@@ -1,3 +1,4 @@
+# Focused audit: isolated branch only; reviewed branches are not modified.
 name: Held projective Northcott native audit
 on:
   push:
