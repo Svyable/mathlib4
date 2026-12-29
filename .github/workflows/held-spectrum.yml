@@ -1,0 +1,30 @@
+name: Held spectrum replay
+on:
+  push:
+    branches: [held/first-return-spectrum-b0eae580]
+    paths: [Spectrum.lean]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: leanprover/lean-action@v1
+        with:
+          auto-config: false
+          build: false
+          test: false
+          lint: false
+          use-mathlib-cache: false
+      - run: |
+          lake exe cache get Mathlib/GroupTheory/Perm/Cycle/Basic.lean Mathlib/Data/Finsupp/Multiset.lean Mathlib/Data/Sym/Card.lean Mathlib/Logic/Equiv/Fintype.lean Mathlib/Logic/Equiv/Fin/Rotate.lean Mathlib/Dynamics/PeriodicPts/Defs.lean Mathlib/Algebra/Order/BigOperators/Group/Finset.lean Mathlib/Data/Fintype/BigOperators.lean
+          lake build Mathlib.GroupTheory.Perm.Cycle.Return
+          lake env lean -o Spectrum.olean Spectrum.lean 2>&1 | tee audit.log
+          ! grep -E "sorry|axioms:.*(sorryAx|native_decide)" audit.log
+          export LEAN_PATH="$PWD:$(lake env printenv LEAN_PATH)"
+          lake env leanexport Spectrum -- Equiv.Perm.realizable_iff Equiv.Perm.spectrum_card Equiv.Perm.period_client > proof.export
+          lake env leanchecker --from-export proof.export
