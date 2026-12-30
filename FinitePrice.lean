@@ -551,6 +551,354 @@ theorem order_independent (F : I → X → Y) (js : List (AR X I Y)) (ks : List 
     le_antisymm ((e _).mpr le_rfl) ((e _).mp le_rfl)
   exact_mod_cast h
 
+
+/-! ### Rational least favourable experiments -/
+
+omit [DecidableEq X] [DecidableEq Y] in
+private theorem avg_loss (f : X → Y) (p q : X → ℝ) (w : X × X → ℝ) (hw : Law w) :
+    (∑ z, w z * pairLoss f p q z.1 z.2) = gap f p q (fun x y => w (x,y)) := by
+  simp only [pairLoss,mul_sub,sum_sub_distrib,← sum_mul,hw.2,one_mul]
+  rw [gap, agreement, Fintype.sum_prod_type]
+  simp [mul_ite]
+
+omit [DecidableEq X] [DecidableEq Y] [DecidableEq I] in
+private theorem weighted_lift (F : I → X → Y) {p q : X → ℝ} (hp : Law p)
+    {w : X → X → ℝ} (hw : Transport p q w)
+    (l : I → ℝ) (u v : X → ℝ) (h : ∀ x y, u x + v y ≤ weightedCost F p q l x y) :
+    (∑ x, p x * u x) + (∑ y, q y * v y) ≤ ∑ i, l i * gap (F i) p q w := by
+  let z := fun a : X × X => w a.1 a.2
+  have hz : Law z := by
+    refine ⟨fun a => hw.1 _ _, ?_⟩
+    rw [Fintype.sum_prod_type]
+    simp only [z,hw.2.1,hp.2]
+  calc
+    _ = ∑ a, z a * (u a.1 + v a.2) := by
+      simp_rw [mul_add, sum_add_distrib]
+      rw [Fintype.sum_prod_type,Fintype.sum_prod_type]
+      unfold z
+      congr 1
+      · simp only [← sum_mul, hw.2.1]
+      · conv => rhs; rw [sum_comm]
+        simp only [← sum_mul, hw.2.2]
+    _ ≤ ∑ a, z a * weightedCost F p q l a.1 a.2 :=
+      sum_le_sum fun a _ => mul_le_mul_of_nonneg_left (h _ _) (hz.1 a)
+    _ = _ := by
+      unfold weightedCost
+      simp_rw [mul_sum]
+      rw [sum_comm]
+      apply sum_congr rfl
+      intro i _
+      simp_rw [mul_left_comm (z _) (l i), ← mul_sum]
+      exact congrArg (fun s => l i * s) (avg_loss (F i) p q z hz)
+
+omit [DecidableEq X] [DecidableEq Y] in
+private theorem law_marginal (f : X → Y) {p : X → ℝ} (hp : Law p) : Law (marginal f p) := by
+  refine ⟨fun z => sum_nonneg fun x _ => hp.1 x, ?_⟩
+  unfold marginal fiber
+  simp_rw [sum_filter]
+  rw [sum_comm]
+  simpa using hp.2
+
+/-- A positive price is attained against a single rational pair and a single
+weight vector. The lower certificate holds against every real transport. -/
+theorem rational_adversary (F : I → X → Y) (hpos : 0 < price F) :
+    ∃ r t : X → ℚ, Law (lift r) ∧ Law (lift t) ∧
+      ∃ l : I → ℝ, (∀ i, 0 ≤ l i) ∧ 0 < ∑ i, l i ∧
+        ∀ w, Transport (lift r) (lift t) w →
+          (∑ i, l i) * (price F : ℝ) ≤ ∑ i, l i * gap (F i) (lift r) (lift t) w := by
+  have hm0 : price F ∈ insert 0 (scores F univ.toList univ.toList) := max'_mem _ _
+  obtain ⟨⟨x,y⟩,hxy,e⟩ := mem_image.mp ((mem_insert.mp hm0).resolve_left hpos.ne')
+  obtain ⟨hx,hy⟩ := mem_product.mp hxy
+  let a := lift x
+  let b := lift y
+  have ha : ∀ j, 0 ≤ ar F j a :=
+    ray_ok _ _ (ar_lin F) (ar_cast F) univ.toList (by simp) hx
+  have hb : ∀ j, 0 ≤ br F j b :=
+    ray_ok _ _ (br_lin F) (br_cast F) univ.toList (by simp) hy
+  change num x y / den x y = price F at e
+  have hratio : num a b / den a b = (price F : ℝ) := by
+    rw [← e]
+    simp [num,den,a,b,P,Q,T,L,U,V,lift]
+  have hdne : den a b ≠ 0 := by
+    intro hd
+    rw [hd,div_zero] at hratio
+    exact (show (0 : ℝ) < price F by exact_mod_cast hpos).ne hratio
+  have hp (x) : 0 ≤ P a x := ha (.inl (.inl x))
+  have hq (x) : 0 ≤ Q a x := ha (.inl (.inr (.inl x)))
+  have hl (i) : 0 ≤ L b i := hb (.inl i)
+  let m := ∑ x, P a x
+  have eq : ∑ x, Q a x = m := le_antisymm
+    (sub_nonneg.mp (ha (.inr (.inl false)))) (sub_nonneg.mp (ha (.inr (.inl true))))
+  have ef (i y) : fiber (F i) y = univ.filter (fun x => F i x = y) := by
+    ext x
+    simp [fiber]
+  have tp (i y) : T a i y ≤ marginal (F i) (P a) y := by
+    simpa [ar, marginal, ef] using ha (.inr (.inr (false,i,y)))
+  have tq (i y) : T a i y ≤ marginal (F i) (Q a) y := by
+    simpa [ar, marginal, ef] using ha (.inr (.inr (true,i,y)))
+  have hm : 0 < m := lt_of_le_of_ne (sum_nonneg fun i _ => hp i)
+    (fun h => hdne (show m * (∑ i, L b i) = 0 by rw [← h,zero_mul]))
+  have hwgt : 0 < ∑ i, L b i := lt_of_le_of_ne (sum_nonneg fun i _ => hl i)
+    (fun h => hdne (show m * (∑ i, L b i) = 0 by rw [← h,mul_zero]))
+  let p := fun x => P a x / m
+  let q := fun x => Q a x / m
+  have hp' : Law p := norm_law _ hp hm rfl
+  have hq' : Law q := norm_law _ hq hm eq
+  let s := ∑ i, L b i * attainable (F i) p q
+  have hu (x y) : (U b x + s) + V b y ≤ weightedCost F p q (L b) x y := by
+    have hh : U b x + V b y ≤ -hit F (L b) x y := sub_nonneg.mp (hb (.inr (x,y)))
+    rw [cost]
+    change _ ≤ s - _
+    linarith
+  have ht : (∑ i, L b i * ∑ y, T a i y) ≤ m * s := by
+    unfold s
+    rw [mul_sum]
+    apply sum_le_sum
+    intro i _
+    rw [mul_left_comm m]
+    apply mul_le_mul_of_nonneg_left _ (hl i)
+    rw [attainable,mul_sum]
+    apply sum_le_sum
+    intro y _
+    rcases le_total (marginal (F i) p y) (marginal (F i) q y) with hy|hy
+    · rw [min_eq_left hy]
+      simp only [marginal,p,← sum_div,mul_div_cancel₀ _ hm.ne']
+      exact tp i y
+    · rw [min_eq_right hy]
+      simp only [marginal,q,← sum_div,mul_div_cancel₀ _ hm.ne']
+      exact tq i y
+  let r := fun i => P x i / ∑ j, P x j
+  let t := fun i => Q x i / ∑ j, P x j
+  have er : lift r = p := by ext i; simp [lift,r,p,m,P,a]
+  have et : lift t = q := by ext i; simp [lift,t,q,m,P,Q,a]
+  refine ⟨r,t,er.symm ▸ hp',et.symm ▸ hq',L b,hl,hwgt,?_⟩
+  rw [er,et]
+  intro w hw
+  have hd := weighted_lift F hp' hw (L b) (fun x => U b x + s) (V b) hu
+  simp only [mul_add,sum_add_distrib,← sum_mul,hp'.2,one_mul] at hd
+  have hd' := mul_le_mul_of_nonneg_left hd hm.le
+  rw [mul_add,mul_add,scale_sum (P a) (U b) hm,scale_sum (Q a) (V b) hm] at hd'
+  have he := (div_eq_iff hdne).mp hratio
+  change _ = (price F : ℝ) * (m * ∑ i, L b i) at he
+  unfold num at he
+  apply le_of_mul_le_mul_left _ hm
+  linarith only [ht,hd',he]
+
+theorem worst_pair (F : I → X → Y) (hpos : 0 < price F) :
+    ∃ r t : X → ℚ, Law (lift r) ∧ Law (lift t) ∧
+      ∀ ε : ℝ, Within F (lift r) (lift t) ε ↔ (price F : ℝ) ≤ ε := by
+  obtain ⟨r,t,hp,hq,l,hl,hL,h⟩ := rational_adversary F hpos
+  refine ⟨r,t,hp,hq,fun ε => ⟨?_,?_⟩⟩
+  · rintro ⟨w,hw,hw'⟩
+    apply le_of_mul_le_mul_left _ hL
+    refine (h w hw).trans ?_
+    rw [sum_mul]
+    exact sum_le_sum fun i _ => mul_le_mul_of_nonneg_left (hw' i) (hl i)
+  · intro he
+    exact ((price_iff F ε).mp he).2 _ _ hp hq
+
+
+section Rigidity
+open scoped Classical
+omit [DecidableEq X] [DecidableEq Y] [DecidableEq I]
+
+private theorem point_eq {D : Type*} [Fintype D] {f g : D → ℝ}
+    (hle : ∀ i, f i ≤ g i) (he : ∑ i, f i = ∑ i, g i) (i : D) : f i = g i := by
+  refine (hle i).eq_or_lt.resolve_right fun h => ?_
+  exact (sum_lt_sum (fun j _ => hle j) ⟨i,mem_univ _,h⟩).ne he
+
+private theorem balanced {p q : X → ℝ} (hp : Law p) (hq : Law q) (f : X → Y)
+    (h : 1 ≤ attainable f p q) : marginal f p = marginal f q := by
+  let t := fun z => min (marginal f p z) (marginal f q z)
+  have a : ∀ z, t z ≤ marginal f p z := fun z => min_le_left _ _
+  have b : ∀ z, t z ≤ marginal f q z := fun z => min_le_right _ _
+  have e : ∑ z, t z = 1 :=
+    le_antisymm ((sum_le_sum fun z _ => a z).trans_eq (law_marginal f hp).2) h
+  exact funext fun z => (point_eq a (e.trans (law_marginal f hp).2.symm) z).symm.trans
+    (point_eq b (e.trans (law_marginal f hq).2.symm) z)
+
+private theorem rigid_weights [Nontrivial I] (F : I → X → Y)
+    {p q : X → ℝ} (hp : Law p) (hq : Law q)
+    (l : I → ℝ) (hl : ∀ i, 0 ≤ l i) (hL : 0 < ∑ i, l i)
+    (h : ∀ w, Transport p q w →
+      (∑ i, l i) * (1 - 1 / (Fintype.card I : ℝ)) ≤ ∑ i, l i * gap (F i) p q w) :
+    ∀ j w, Transport p q w → gap (F j) p q w = 0 →
+      ∀ i, i ≠ j → gap (F i) p q w = 1 := by
+  classical
+  let m := (∑ i, l i) / (Fintype.card I : ℝ)
+  have hn : 0 < (Fintype.card I : ℝ) := by exact_mod_cast (Fintype.card_pos (α := I))
+  have hm : 0 < m := div_pos hL hn
+  have hsum : ∑ _ : I, m = ∑ i, l i := by
+    unfold m
+    rw [sum_const,card_univ,nsmul_eq_mul,mul_div_cancel₀ _ hn.ne']
+  have lo (w) (hw : Transport p q w) :
+      (∑ i, l i) - m ≤ ∑ i, l i * gap (F i) p q w := by
+    simpa [m,mul_sub,← mul_div_assoc] using h w hw
+  have up (j : I) (w) (hw : Transport p q w) (hz : gap (F j) p q w = 0) (i : I) :
+      l i * gap (F i) p q w ≤ l i - (if i = j then l j else 0) := by
+    by_cases e : i = j
+    · subst i; simp [hz]
+    · simp only [if_neg e,sub_zero]
+      exact mul_le_of_le_one_right (hl i) (((report_optimum (F i) hp hq).2 w hw).2)
+  have le (j : I) : l j ≤ m := by
+    obtain ⟨w,hw,hz⟩ := (report_optimum (F j) hp hq).1
+    have he := (lo w hw).trans (sum_le_sum (s := univ) fun i _ => up j w hw hz i)
+    simp only [sum_sub_distrib,sum_ite_eq',mem_univ,if_true] at he
+    linarith
+  have equal := point_eq (g := fun _ => m) le hsum.symm
+  intro j w hw hz i hij
+  have hu := up j w hw hz
+  have he := point_eq hu (le_antisymm (sum_le_sum fun k _ => hu k) (by
+    simp only [sum_sub_distrib,sum_ite_eq',mem_univ,if_true,equal j]
+    exact lo w hw)) i
+  rw [if_neg hij,sub_zero,equal i] at he
+  exact mul_left_cancel₀ hm.ne' (he.trans (mul_one m).symm)
+
+private theorem gap_one {p q : X → ℝ} (hp : Law p) (hq : Law q)
+    {w : X → X → ℝ} (hw : Transport p q w) (f : X → Y) (h : gap f p q w = 1) :
+    marginal f p = marginal f q ∧ ∀ x y, 0 < w x y → f x ≠ f y := by
+  have hn (x y) : 0 ≤ if f x = f y then w x y else 0 := by
+    split
+    · exact hw.1 x y
+    · exact le_rfl
+  have hu : attainable f p q ≤ 1 :=
+    (sum_le_sum fun z _ => min_le_left (marginal f p z) (marginal f q z)).trans_eq
+      (law_marginal f hp).2
+  have ha : 0 ≤ agreement f w := sum_nonneg fun x _ => sum_nonneg fun y _ => hn x y
+  unfold gap at h
+  refine ⟨balanced hp hq f (by linarith),?_⟩
+  intro x y hxy he
+  have h1 : (if f x = f y then w x y else 0) ≤ agreement f w :=
+    (single_le_sum (fun z _ => hn x z) (mem_univ y)).trans
+      (single_le_sum (fun i _ => sum_nonneg fun z _ => hn i z) (mem_univ x))
+  rw [if_pos he] at h1
+  linarith
+
+
+/-- Conditional independence within matching cells gives positive mass to
+every supported pair that agrees on this report. -/
+private theorem full_matching {p q : X → ℝ} (hp : Law p) (hq : Law q)
+    (f : X → Y) (e : marginal f p = marginal f q) :
+    ∃ w, Transport p q w ∧ gap f p q w = 0 ∧
+      ∀ x y, 0 < p x → 0 < q y → f x = f y → 0 < w x y := by
+  let w := fun x y => if f x = f y then p x * q y / marginal f p (f x) else 0
+  have pos (r : X → ℝ) (hr : Law r) (x) : r x ≤ marginal f r (f x) :=
+    single_le_sum (fun i _ => hr.1 i) (show x ∈ fiber f (f x) by simp [fiber])
+  have rows (x) : ∑ y, w x y = p x := by
+    unfold w
+    rw [← sum_filter,← sum_div,← mul_sum]
+    have ef : univ.filter (fun y => f x = f y) = fiber f (f x) := by
+      ext y; simp [fiber,eq_comm]
+    rw [ef,e]
+    change p x * marginal f q (f x) / marginal f q (f x) = p x
+    rcases (hp.1 x).eq_or_lt with hx|hx
+    · simp [← hx]
+    have ht := hx.trans_le (pos p hp x)
+    rw [e] at ht
+    exact mul_div_cancel_right₀ _ ht.ne'
+  have cols (y) : ∑ x, w x y = q y := by
+    have col (x) : w x y = if f x = f y then p x * q y / marginal f p (f y) else 0 := by
+      by_cases h : f x = f y <;> simp [w,h]
+    simp_rw [col]
+    rw [← sum_filter,← sum_div,← sum_mul]
+    change marginal f p (f y) * q y / marginal f p (f y) = q y
+    rw [e,mul_comm]
+    rcases (hq.1 y).eq_or_lt with hy|hy
+    · simp [← hy]
+    exact mul_div_cancel_right₀ _ (hy.trans_le (pos q hq y)).ne'
+  refine ⟨w,⟨?_,rows,cols⟩,?_,?_⟩
+  · intro x y
+    unfold w
+    split
+    · exact div_nonneg (mul_nonneg (hp.1 x) (hq.1 y)) ((law_marginal f hp).1 _)
+    · exact le_rfl
+  · have hw (x y) : (if f x = f y then w x y else 0) = w x y := by
+      by_cases h : f x = f y <;> simp [w,h]
+    simp only [gap,attainable,e,min_self,agreement,hw,rows,hp.2,(law_marginal f hq).2,sub_self]
+  · intro x y hx hy h
+    dsimp only [w]
+    rw [if_pos h]
+    exact div_pos (mul_pos hx hy) (hx.trans_le (pos p hp x))
+
+/-- Equal one-report marginals and at most one match across the two supports. -/
+def Trade (F : I → X → Y) (p q : X → ℝ) : Prop :=
+  Law p ∧ Law q ∧ (∀ i, marginal (F i) p = marginal (F i) q) ∧
+    ∀ x y, 0 < p x → 0 < q y → ∀ i j, F i x = F i y → F j x = F j y → i = j
+
+theorem trade_lower [Nonempty I] (F : I → X → Y) {p q : X → ℝ}
+    (ht : Trade F p q) {ε : ℝ} (h : Within F p q ε) :
+    1 - 1 / (Fintype.card I : ℝ) ≤ ε := by
+  obtain ⟨hp,hq,eq,hs⟩ := ht
+  obtain ⟨w,hw,hg⟩ := h
+  have opt (i : I) : attainable (F i) p q = 1 := by
+    simp only [attainable,eq i,min_self]
+    exact (law_marginal _ hq).2
+  have localBound (x y : X) :
+      (∑ i, if F i x = F i y then w x y else 0) ≤ w x y := by
+    rcases (hw.1 x y).eq_or_lt with hz|hz
+    · simp [← hz]
+    have hx := hz.trans_le
+      ((single_le_sum (fun j _ => hw.1 x j) (mem_univ y)).trans_eq (hw.2.1 x))
+    have hy := hz.trans_le
+      ((single_le_sum (fun i _ => hw.1 i y) (mem_univ _)).trans_eq (hw.2.2 y))
+    by_cases hit : ∃ i, F i x = F i y
+    · obtain ⟨i,hi⟩ := hit
+      rw [sum_eq_single_of_mem i (mem_univ _), ite_eq_left hi]
+      intro j _ hji
+      exact ite_eq_right fun hj => hji (hs x y hx hy j i hj hi)
+    · push Not at hit
+      simp [hit,hz.le]
+  have total : ∑ i, agreement (F i) w ≤ 1 := by
+    unfold agreement
+    rw [sum_comm]
+    calc
+      _ ≤ ∑ x, p x := by
+        apply sum_le_sum
+        intro x _
+        rw [sum_comm, ← hw.2.1 x]
+        exact sum_le_sum fun y _ => localBound x y
+      _ = 1 := hp.2
+  have hall := sum_le_sum (s := univ) (fun i _ => hg i)
+  simp only [gap,opt,sum_sub_distrib,sum_const,card_univ,nsmul_eq_mul,mul_one] at hall
+  have hI : 0 < (Fintype.card I : ℝ) := by exact_mod_cast (Fintype.card_pos (α := I))
+  apply (sub_le_comm).mpr
+  apply (le_div_iff₀ hI).mpr
+  nlinarith
+
+end Rigidity
+
+/-- Exact structural criterion for attaining the report-count ceiling. -/
+theorem extremal_iff [Nontrivial I] (F : I → X → Y) :
+    (price F : ℝ) = 1 - 1 / (Fintype.card I : ℝ) ↔
+      ∃ r t : X → ℚ, Trade F (lift r) (lift t) := by
+  have hn : (1 : ℝ) < Fintype.card I := by
+    exact_mod_cast (Fintype.one_lt_card_iff_nontrivial.mpr (inferInstance : Nontrivial I))
+  have hc : 0 < 1 - 1 / (Fintype.card I : ℝ) :=
+    sub_pos.mpr ((div_lt_iff₀ (by linarith : (0 : ℝ) < Fintype.card I)).mpr (by linarith))
+  constructor
+  · intro he
+    have hp0 : (0 : ℝ) < price F := he.symm ▸ hc
+    obtain ⟨r,t,hp,hq,l,hl,hL,h⟩ := rational_adversary F (by exact_mod_cast hp0)
+    rw [he] at h
+    have hg := rigid_weights F hp hq l hl hL h
+    have eq (i : I) : marginal (F i) (lift r) = marginal (F i) (lift t) := by
+      obtain ⟨j,hj⟩ := exists_ne i
+      obtain ⟨w,hw,hz⟩ := (report_optimum (F j) hp hq).1
+      exact (gap_one hp hq hw (F i) (hg j w hw hz i hj.symm)).1
+    refine ⟨r,t,hp,hq,eq,?_⟩
+    intro x y hx hy i j hi hj
+    by_contra hne
+    obtain ⟨w,hw,hz,hs⟩ := full_matching hp hq (F j) (eq j)
+    exact (gap_one hp hq hw (F i) (hg j w hw hz i hne)).2 x y (hs x y hx hy hj) hi
+  · rintro ⟨r,t,ht⟩
+    have h := ((price_iff F (price F)).mp le_rfl).2
+    exact le_antisymm ((price_iff F _).mpr ⟨hc.le,report_count_bound F⟩)
+      (trade_lower F ht (h _ _ ht.1 ht.2.1))
+
+#print axioms rational_adversary
+#print axioms worst_pair
+#print axioms trade_lower
+#print axioms extremal_iff
 #print axioms ray_test
 #print axioms ray_ok
 #print axioms priceOn_iff
