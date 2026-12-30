@@ -843,7 +843,7 @@ private theorem opt_transport (p q : X → ℝ) (hp : ∀ x, 0 ≤ p x) (hq : �
   let K := {w | Transport p q w}
   have cl : IsClosed K := by
     unfold K Transport
-    simp only [Set.setOf_and, Set.setOf_forall]
+    simp only [Set.ofPred_and, Set.ofPred_forall]
     refine IsClosed.inter (isClosed_iInter fun x => isClosed_iInter fun y =>
       isClosed_le continuous_const (by fun_prop)) ?_
     exact IsClosed.inter (isClosed_iInter fun x => isClosed_eq (by fun_prop) continuous_const)
@@ -880,7 +880,7 @@ private theorem atom_sum (x y : X) (r : ℝ) (D : Finset X) :
     simp [h]
 
 private theorem no_exchange (p q : X → ℝ) (H : Finset (Finset X))
-    (lam : ∀ C ∈ H, ∀ D ∈ H, C ⊆ D ∨ D ⊆ C ∨ Disjoint C D)
+    (lam : ∀ C ∈ H, ∀ D ∈ H, C ⊆ D ∨ D ⊆ C ∨ _root_.Disjoint C D)
     (w : X → X → ℝ) (hw : Transport p q w)
     (opt : ∀ z, Transport p q z → (∑ D ∈ H, inside D z) ≤ ∑ D ∈ H, inside D w)
     (C : Finset X) (hC : C ∈ H) (x y u v : X)
@@ -901,12 +901,12 @@ private theorem no_exchange (p q : X → ℝ) (H : Finset (Finset X))
       by_cases h : i = x
       · subst i
         by_cases e : j = y
-        · subst j; simpa [atom, hxu, r] using (min_le_left (w x y) (w u v))
+        · subst j; simp [atom, hxu, r]
         · simpa [atom, hxu, e] using hw.1 x j
       · by_cases a : i = u
         · subst i
           by_cases e : j = v
-          · subst j; simpa [atom, h, r] using (min_le_right (w x y) (w u v))
+          · subst j; simp [atom, h, r]
           · simpa [atom, h, e] using hw.1 u j
         · simpa [atom, h, a] using hw.1 i j
     · intro i
@@ -946,7 +946,7 @@ private theorem no_exchange (p q : X → ℝ) (H : Finset (Finset X))
 /-- A common coupling saturates the sharp overlap bound on every laminar cell. -/
 theorem laminar_transport (p q : X → ℝ) (hp : ∀ x, 0 ≤ p x) (hq : ∀ x, 0 ≤ q x)
     (hP : ∑ x, p x = 1) (hQ : ∑ x, q x = 1) (H : Finset (Finset X))
-    (lam : ∀ C ∈ H, ∀ D ∈ H, C ⊆ D ∨ D ⊆ C ∨ Disjoint C D) :
+    (lam : ∀ C ∈ H, ∀ D ∈ H, C ⊆ D ∨ D ⊆ C ∨ _root_.Disjoint C D) :
     ∃ w, Transport p q w ∧ ∀ C ∈ H, (∑ x ∈ C, ∑ y ∈ C, w x y) =
       min (∑ x ∈ C, p x) (∑ y ∈ C, q y) := by
   obtain ⟨w, hw, opt⟩ := opt_transport p q hp hq hP hQ H
@@ -986,6 +986,139 @@ theorem laminar_transport (p q : X → ℝ) (hp : ∀ x, 0 ≤ p x) (hq : ∀ x,
   exact le_antisymm (le_of_not_gt (no_exchange p q H lam w hw opt C hC x y u v hx hy hu hv hxy))
     (hw.1 u v)
 
+
+variable {I Y : Type*} [Fintype Y]
+
+def Channel (K : X → Y → ℝ) := (∀ x y, 0 ≤ K x y) ∧ ∀ x, ∑ y, K x y = 1
+
+def reported (K : X → Y → ℝ) (d : X → ℝ) (y : Y) := ∑ x, d x * K x y
+
+def variation {Z : Type*} [Fintype Z] (d : Z → ℝ) := (∑ x, |d x|) / 2
+
+def cancelMass (K : X → Y → ℝ) (d : X → ℝ) (y : Y) :=
+  min (∑ x, max (d x) 0 * K x y) (∑ x, max (-d x) 0 * K x y)
+
+/-- Exact loss of half the L1 norm under a stochastic report. -/
+theorem variation_report (K : X → Y → ℝ) (hK : Channel K) (d : X → ℝ) :
+    variation (reported K d) = variation d - ∑ y, cancelMass K d y := by
+  have hy (y : Y) : |reported K d y| =
+      (∑ x, |d x| * K x y) - 2 * cancelMass K d y := by
+    let a := ∑ x, max (d x) 0 * K x y
+    let b := ∑ x, max (-d x) 0 * K x y
+    have plus : (∑ x, |d x| * K x y) = a + b := by
+      unfold a b
+      rw [← sum_add_distrib]
+      apply sum_congr rfl
+      intro x _
+      rw [← add_mul]
+      rcases le_total 0 (d x) with h|h
+      · rw [abs_of_nonneg h, max_eq_left h, max_eq_right (neg_nonpos.mpr h), add_zero]
+      · rw [abs_of_nonpos h, max_eq_right h, max_eq_left (neg_nonneg.mpr h), zero_add]
+    have sub : reported K d y = a - b := by
+      unfold reported a b
+      rw [← sum_sub_distrib]
+      apply sum_congr rfl
+      intro x _
+      rw [← sub_mul]
+      rcases le_total 0 (d x) with h|h
+      · rw [max_eq_left h, max_eq_right (neg_nonpos.mpr h), sub_zero]
+      · rw [max_eq_right h, max_eq_left (neg_nonneg.mpr h), zero_sub, neg_neg]
+    rw [plus, sub]
+    change |a - b| = a + b - 2 * min a b
+    rcases le_total a b with h|h
+    · rw [min_eq_left h, abs_of_nonpos (sub_nonpos.mpr h)]; ring
+    · rw [min_eq_right h, abs_of_nonneg (sub_nonneg.mpr h)]; ring
+  unfold variation
+  simp_rw [hy]
+  rw [sum_sub_distrib, ← mul_sum, sum_comm]
+  simp_rw [← mul_sum, hK.2, mul_one]
+  ring
+
+def conflict (d : I → X → ℝ) : SimpleGraph X where
+  Adj x z := ∃ i, d i x * d i z < 0
+  symm := ⟨by rintro x z ⟨i, hi⟩; exact ⟨i, by rwa [mul_comm]⟩⟩
+  loopless := ⟨by rintro x ⟨i, hi⟩; exact (mul_self_nonneg _).not_gt hi⟩
+
+private theorem cancels_iff (K : X → Y → ℝ) (hK : Channel K) (d : X → ℝ) (y : Y) :
+    0 < cancelMass K d y ↔ ∃ x z, 0 < K x y ∧ 0 < K z y ∧ d x * d z < 0 := by
+  have pos (v : X → ℝ) : 0 < (∑ x, max (v x) 0 * K x y) ↔
+      ∃ x, 0 < K x y ∧ 0 < v x := by
+    constructor
+    · intro h
+      by_contra! hn
+      apply h.not_ge
+      apply sum_nonpos
+      intro x _
+      rcases (hK.1 x y).eq_or_lt with e|e
+      · rw [← e, mul_zero]
+      · rw [max_eq_right (hn x e), zero_mul]
+    · rintro ⟨x, hx, hv⟩
+      exact lt_of_lt_of_le (mul_pos (lt_max_of_lt_left hv) hx)
+        (single_le_sum (f := fun z => max (v z) 0 * K z y)
+          (fun z _ => mul_nonneg (le_max_right _ _) (hK.1 z y)) (mem_univ x))
+  unfold cancelMass
+  rw [lt_min_iff, pos d, pos (fun x => -d x)]
+  constructor
+  · rintro ⟨⟨x,hx,h⟩, z,hz,h'⟩
+    exact ⟨x,z,hx,hz,mul_neg_of_pos_of_neg h (neg_pos.mp h')⟩
+  · rintro ⟨x,z,hx,hz,h⟩
+    rcases mul_neg_iff.mp h with h|h
+    · exact ⟨⟨x,hx,h.1⟩, z,hz,neg_pos.mpr h.2⟩
+    · exact ⟨⟨z,hz,h.2⟩, x,hx,neg_pos.mpr h.1⟩
+
+/-- Every nonempty support column must be an independent set. -/
+theorem lossless_iff (K : X → Y → ℝ) (hK : Channel K) (d : I → X → ℝ) :
+    (∀ i, variation (reported K (d i)) = variation (d i)) ↔
+      ∀ x z, (conflict d).Adj x z → ∀ y, 0 < K x y → 0 < K z y → False := by
+  have hn (i : I) (y : Y) : 0 ≤ cancelMass K (d i) y :=
+    le_min (sum_nonneg fun x _ => mul_nonneg (le_max_right _ _) (hK.1 x y))
+      (sum_nonneg fun x _ => mul_nonneg (le_max_right _ _) (hK.1 x y))
+  constructor
+  · rintro h x z ⟨i,hi⟩ y hx hz
+    have hp := (cancels_iff K hK (d i) y).mpr ⟨x,z,hx,hz,hi⟩
+    have hs := single_le_sum (f := cancelMass K (d i)) (fun a _ => hn i a) (mem_univ y)
+    linarith [h i, variation_report K hK (d i)]
+  · intro h i
+    rw [variation_report K hK, sub_eq_self]
+    apply sum_eq_zero
+    intro y _
+    apply le_antisymm _ (hn i y)
+    by_contra! hp
+    obtain ⟨x,z,hx,hz,hi⟩ := (cancels_iff K hK (d i) y).mp hp
+    exact h x z ⟨i,hi⟩ y hx hz
+
+/-- Minimum alphabet for any family of signed decision problems, including
+all pairwise TV contrasts. Randomized channels have the same threshold. -/
+theorem lossless_alphabet (d : I → X → ℝ) (n : ℕ) :
+    (∃ K : X → Fin n → ℝ, Channel K ∧
+      ∀ i, variation (reported K (d i)) = variation (d i)) ↔
+      (conflict d).chromaticNumber ≤ n := by
+  rw [SimpleGraph.chromaticNumber_le_iff_colorable]
+  constructor
+  · rintro ⟨K,hK,h⟩
+    have hp (x : X) : ∃ y, 0 < K x y := by
+      by_contra! hn
+      have hs := sum_nonpos (s := univ) (fun y _ => hn y)
+      rw [hK.2 x] at hs
+      exact one_pos.not_ge hs
+    choose c hc using hp
+    refine ⟨SimpleGraph.Coloring.mk c ?_⟩
+    intro x z hx he
+    exact (lossless_iff K hK d).mp h x z hx (c z) (he ▸ hc x) (hc z)
+  · rintro ⟨c⟩
+    let K := fun x y => if c x = y then (1 : ℝ) else 0
+    have hK : Channel K := by
+      refine ⟨fun x y => by unfold K; split <;> simp, fun x => ?_⟩
+      simp [K]
+    refine ⟨K,hK,(lossless_iff K hK d).mpr ?_⟩
+    intro x z hx y h1 h2
+    have hcx : c x = y := by by_contra e; simp [K, e] at h1
+    have hcz : c z = y := by by_contra e; simp [K, e] at h2
+    exact c.valid hx (hcx.trans hcz.symm)
+
 #print axioms laminar_transport
+#print axioms variation_report
+#print axioms lossless_iff
+#print axioms lossless_alphabet
 end
 end Equiv.Perm
