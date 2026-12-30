@@ -28,3 +28,16 @@ For positive M, normalize p and q by M. The maximal individual agreements are su
 * `price_mono` and `price_congr` compare families using only the equivalence relations they induce. `order_independent` identifies every exhaustive choice of lists with the same rational number.
 
 The construction enumerates redundant vectors. It is a finite exact formula with no efficiency guarantee. In particular, equality of the invariant under duplicate reports does not bound the cost of generating the lists.
+
+## When is the full report-count loss attained?
+
+For n ≥ 2 reports the ceiling is 1 − 1/n. Theorem `extremal_iff` characterizes equality by two rational laws p and q satisfying both conditions below.
+
+1. Each report has the same distribution under p and q.
+2. For x in the support of p and y in the support of q, at most one report gives the same label on x and y.
+
+The second condition makes the n agreement events disjoint under every coupling. The first makes each individual optimum one. Thus some report loses at least 1 − 1/n.
+
+For necessity, `rational_adversary` extracts a maximizing pair and weights from the finite formula whenever the price is positive. At the ceiling, optimizing report j bounds its weight by the mean weight. As this holds for every j, the weights are equal. Every coupling optimal for j must lose one on all other reports. Hence every individual optimum equals one. Coupling independently inside each matching cell of j gives positive mass to every supported pair matching j. A second match would violate the unit loss on that other report.
+
+For a positive p-atom x, the n matching cells in the opposite support are disjoint and each has mass at least p(x). So p(x) ≤ 1/n, and likewise for q. The supports are disjoint by the second condition. Theorem `extremal_size` forces at least 2n states. At equality `Trade.tight` forces every state to carry mass 1/n in exactly one law. Theorem `cyclic_extremal` attains this on two copies of the residues modulo n. Report i returns y on the first copy and i+y on the second. For n=3 this gives six states and price 2/3.
