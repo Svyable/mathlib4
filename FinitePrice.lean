@@ -1025,7 +1025,6 @@ private theorem enumerate_side [Nontrivial I] {F : I → X → Y} {p q : X → �
     simpa [hz] using h.tight hs x
   have hc : Fintype.card I = Fintype.card ↥A := by
     have he := congrArg (fun f : X → ℝ => ∑ x, f x) (funext eq)
-    dsimp only at he
     rw [← mul_sum,h.1.2,mul_one,← sum_filter,sum_const,nsmul_eq_mul,mul_one] at he
     rw [Fintype.card_coe]
     exact_mod_cast he
@@ -1138,13 +1137,145 @@ theorem latin_iff [Nontrivial I] (F : I → X → Y)
   · intro hl
     obtain ⟨p,q,h⟩ := hl.trade
     have hg := ((price_iff F (price F)).mp le_rfl).2
-    letI : Nonempty X := Fintype.card_pos_iff.mp (by rw [hs]; exact Nat.mul_pos (by decide) Fintype.card_pos)
+    let : Nonempty X := Fintype.card_pos_iff.mp (by rw [hs]; exact Nat.mul_pos (by decide) Fintype.card_pos)
     exact le_antisymm ((sharp F _).mp (report_count_bound F))
       (trade_lower F h (hg _ _ h.1 h.2.1))
+
+
+section Stability
+open scoped Classical
+omit [DecidableEq X] [DecidableEq I] [DecidableEq Y]
+
+/-- A lower certificate for the loss of a given pair. -/
+def Challenges (F : I → X → Y) (p q : X → ℝ) (r : ℝ) : Prop :=
+  ∃ l : I → ℝ, (∀ i, 0 ≤ l i) ∧ 0 < ∑ i, l i ∧
+    ∀ w, Transport p q w → (∑ i, l i) * r ≤ ∑ i, l i * gap (F i) p q w
+
+private theorem tv_eq (f : X → Y) {p q : X → ℝ} (hp : Law p) (hq : Law q) :
+    variation (marginal f p - marginal f q) = 1 - attainable f p q := by
+  let u := marginal f p
+  let v := marginal f q
+  have h (x : Y) : |(u - v) x| = u x + v x - 2 * min (u x) (v x) := by
+    rw [Pi.sub_apply]
+    rcases le_total (u x) (v x) with e|e
+    · rw [abs_of_nonpos (sub_nonpos.mpr e), min_eq_left e]; ring
+    · rw [abs_of_nonneg (sub_nonneg.mpr e), min_eq_right e]; ring
+  change (∑ x, |(u - v) x|) / 2 = 1 - ∑ x, min (u x) (v x)
+  simp_rw [h]
+  rw [sum_sub_distrib,sum_add_distrib,← mul_sum,(law_marginal f hp).2,(law_marginal f hq).2]
+  ring
+
+omit [Fintype X] [Fintype Y] in
+private theorem tangent_bound [Nontrivial I] (A l : I → ℝ) (r : ℝ)
+    (ha : ∀ i, A i ≤ 1) (hl : ∀ i, 0 ≤ l i) (hL : 0 < ∑ i, l i)
+    (hr : (Fintype.card I - 2 : ℝ) < (Fintype.card I - 1 : ℝ) * r)
+    (h : ∀ i, l i * A i ≤ (∑ j, l j * A j) - (∑ j, l j) * r) :
+    (Fintype.card I : ℝ)^2 * r ≤ (Fintype.card I - 1 : ℝ) * ∑ i, A i := by
+  let n : ℝ := Fintype.card I
+  let L := ∑ i, l i
+  let T := ∑ i, l i * A i
+  let M := T - L * r
+  let a := (∑ i, A i) / n
+  have hn : 1 < n := by
+    unfold n
+    exact_mod_cast (Fintype.one_lt_card_iff_nontrivial.mpr (inferInstance : Nontrivial I))
+  have hn2 : 2 ≤ n := by
+    have h2 : 2 ≤ Fintype.card I := Fintype.one_lt_card_iff_nontrivial.mpr inferInstance
+    exact_mod_cast h2
+  have hn0 : 0 < n := by linarith
+  have ea : n * a = ∑ i, A i := mul_div_cancel₀ _ hn0.ne'
+  have a1 : a ≤ 1 := by
+    have h1 := sum_le_sum (s := univ) fun i _ => ha i
+    rw [sum_const,card_univ,nsmul_eq_mul,mul_one] at h1
+    exact (div_le_iff₀ hn0).mpr (by rw [one_mul]; exact h1)
+  change n - 2 < (n - 1) * r at hr
+  change 0 < L at hL
+  change ∀ i, l i * A i ≤ M at h
+  have large (i : I) : n - 2 < (n - 1) * A i := by
+    have h1 : T ≤ L - l i * (1 - A i) := by
+      have ht (j : I) : l j * A j ≤ l j - if j = i then l i * (1 - A i) else 0 := by
+        by_cases e : j = i
+        · subst j; rw [ite_true]; linarith
+        · rw [ite_eq_right e,sub_zero]
+          exact mul_le_of_le_one_right (hl j) (ha j)
+      simpa only [sum_sub_distrib,sum_ite_eq',mem_univ,ite_true] using
+        sum_le_sum (s := univ) fun j _ => ht j
+    have h2 : T ≤ n * M - (M - l i * A i) := by
+      have ht (j : I) : l j * A j ≤ M - if j = i then M - l i * A i else 0 := by
+        by_cases e : j = i
+        · subst j; rw [ite_true]; linarith
+        · rw [ite_eq_right e,sub_zero]; exact h j
+      simpa only [sum_sub_distrib,sum_ite_eq',mem_univ,ite_true,sum_const,card_univ,nsmul_eq_mul]
+        using sum_le_sum (s := univ) fun j _ => ht j
+    unfold M at h2
+    by_contra! hh
+    linarith only [h2,mul_lt_mul_of_pos_left hr hL,
+      mul_le_mul_of_nonneg_left h1 (sub_nonneg.mpr hn2),mul_le_mul_of_nonneg_left hh (hl i)]
+  have ap : 0 < a := by
+    apply div_pos _ hn0
+    apply sum_pos _ univ_nonempty
+    intro i _
+    exact pos_of_mul_pos_right (by linarith [large i] : 0 < (n - 1) * A i) (by linarith)
+  let B := fun i => (n - 1) * A i - (n - 2) * a
+  have be : ∑ i, B i = n * a := by
+    unfold B
+    rw [sum_sub_distrib,← mul_sum,sum_const,card_univ,nsmul_eq_mul,← ea]
+    change (n - 1) * (n * a) - n * ((n - 2) * a) = n * a
+    ring
+  have each (i : I) : n * a * (l i * A i) - (n - 1) * a^2 * l i ≤ B i * M := by
+    have bp : 0 ≤ B i := sub_nonneg.mpr
+      ((mul_le_of_le_one_right (sub_nonneg.mpr hn2) a1).trans (large i).le)
+    refine le_trans ?_ (mul_le_mul_of_nonneg_left (h i) bp)
+    unfold B
+    linarith only [mul_nonneg (mul_nonneg (sub_nonneg.mpr hn.le) (hl i)) (sq_nonneg (A i - a))]
+  have he := sum_le_sum (s := univ) fun i _ => each i
+  rw [sum_sub_distrib,← mul_sum,← mul_sum,← sum_mul,be] at he
+  change n * a * T - (n - 1) * a^2 * L ≤ n * a * M at he
+  unfold M at he
+  change n^2 * r ≤ (n - 1) * ∑ i, A i
+  rw [← ea]
+  apply le_of_mul_le_mul_left _ (mul_pos ap hL)
+  linarith only [mul_le_mul_of_nonneg_left he hn0.le]
+
+/-- Above the (n−1)-report ceiling the unweighted mean TV is at most the
+shortfall from the n-report ceiling divided by that ceiling. -/
+theorem stability [Nontrivial I] {F : I → X → Y} {p q : X → ℝ} {r : ℝ}
+    (hp : Law p) (hq : Law q) (hc : Challenges F p q r)
+    (hr : (Fintype.card I - 2 : ℝ) < (Fintype.card I - 1 : ℝ) * r) :
+    (Fintype.card I - 1 : ℝ) * (∑ i, variation (marginal (F i) p - marginal (F i) q)) ≤
+      (Fintype.card I : ℝ) * (Fintype.card I - 1) - (Fintype.card I : ℝ)^2 * r := by
+  obtain ⟨l,hl,hL,h⟩ := hc
+  let A := fun i => attainable (F i) p q
+  have ha (i) : A i ≤ 1 :=
+    (sum_le_sum fun z _ => min_le_left (marginal (F i) p z) (marginal (F i) q z)).trans_eq
+      (law_marginal _ hp).2
+  have bound (i) : l i * A i ≤ (∑ j, l j * A j) - (∑ j, l j) * r := by
+    obtain ⟨w,hw,hz⟩ := (report_optimum (F i) hp hq).1
+    have he := h w hw
+    simp only [gap,mul_sub,sum_sub_distrib] at he
+    have hn (j : I) : 0 ≤ l j * agreement (F j) w := by
+      apply mul_nonneg (hl j)
+      refine sum_nonneg fun x _ => sum_nonneg fun y _ => ?_
+      split
+      · exact hw.1 x y
+      · exact le_rfl
+    have hi := single_le_sum (fun j _ => hn j) (mem_univ i)
+    rw [gap,sub_eq_zero] at hz
+    unfold A
+    rw [← hz] at hi
+    linarith
+  have ht := tangent_bound A l r ha hl hL hr bound
+  simp_rw [fun i => tv_eq (F i) hp hq]
+  rw [sum_sub_distrib,sum_const,card_univ,nsmul_eq_mul,mul_one]
+  unfold A at ht
+  linarith
+
+end Stability
 
 #print axioms Trade.latin
 #print axioms Latin.trade
 #print axioms latin_iff
+#print axioms stability
 #print axioms rational_adversary
 #print axioms worst_pair
 #print axioms trade_lower
