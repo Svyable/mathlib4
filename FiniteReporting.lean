@@ -1,5 +1,6 @@
 import Mathlib.Analysis.LocallyConvex.Separation
 import Mathlib.Algebra.Group.Fin.Basic
+import Mathlib.Tactic.LinearCombination
 import Mathlib.Algebra.Order.BigOperators.GroupWithZero.Finset
 import Mathlib.Topology.Algebra.Ring.Real
 import Mathlib.Topology.Order.Compact
@@ -1146,7 +1147,135 @@ theorem alphabet_bound [Nonempty Y] (F : I → X → Y) :
   field_simp
   ring
 
+
+/-- Separation in report space. A different witness per nonnegative
+weight vector suffices for a single simultaneous bound. -/
+private theorem orthant_test (T : Set (I → ℝ)) (hc : Convex ℝ T) (hk : IsCompact T)
+    (ε : ℝ) (h : ∀ l : I → ℝ, (∀ i, 0 ≤ l i) →
+      ∃ z ∈ T, ∑ i, l i * z i ≤ (∑ i, l i) * ε) :
+    ∃ z ∈ T, ∀ i, z i ≤ ε := by
+  let e := fun _ : I => ε
+  by_contra hn
+  have hd : Disjoint (Set.Iic e) T := Set.disjoint_left.mpr fun z he hz => hn ⟨z,hz,he⟩
+  obtain ⟨f,u,v,hu,huv,hv⟩ := geometric_hahn_banach_closed_compact
+    (convex_Iic e) isClosed_Iic hc hk hd
+  let b := fun (i j : I) => if i = j then (1 : ℝ) else 0
+  let l := fun i => f (b i)
+  have he := hu e Set.self_mem_Iic
+  have hl (i : I) : 0 ≤ l i := by
+    by_contra! hneg
+    let t := (u - f e) / (-l i)
+    have ht : 0 ≤ t := div_nonneg (sub_nonneg.mpr he.le) (neg_nonneg.mpr hneg.le)
+    have hle : e - t • b i ∈ Set.Iic e := by
+      intro j
+      change e j - t * b i j ≤ e j
+      exact sub_le_self _ (mul_nonneg ht (by unfold b; split <;> simp))
+    have hh := hu _ hle
+    rw [map_sub, map_smul, smul_eq_mul] at hh
+    have heq : t * (-l i) = u - f e := div_mul_cancel₀ _ (neg_pos.mpr hneg).ne'
+    change f e - t * l i < u at hh
+    linarith
+  have repr (z : I → ℝ) : f z = ∑ i, l i * z i := by
+    have hz : z = ∑ i, z i • b i := by
+      ext j
+      simp [Finset.sum_apply,b]
+    calc
+      _ = f (∑ i, z i • b i) := congrArg f hz
+      _ = _ := by
+        rw [map_sum]
+        exact sum_congr rfl fun i _ => by rw [map_smul, smul_eq_mul, mul_comm]; rfl
+  obtain ⟨z,hz,hle⟩ := h l hl
+  have hzz := hv z hz
+  rw [repr] at hzz he
+  change ∑ i, l i * ε < u at he
+  rw [← sum_mul] at he
+  linarith
+
+private theorem transport_compact (p q : X → ℝ) :
+    IsCompact {w | Transport p q w} := by
+  let K := {w | Transport p q w}
+  have cl : IsClosed K := by
+    unfold K Transport
+    simp only [Set.ofPred_and, Set.ofPred_forall]
+    refine IsClosed.inter (isClosed_iInter fun x => isClosed_iInter fun y =>
+      isClosed_le continuous_const (by fun_prop)) ?_
+    exact IsClosed.inter (isClosed_iInter fun x => isClosed_eq (by fun_prop) continuous_const)
+      (isClosed_iInter fun y => isClosed_eq (by fun_prop) continuous_const)
+  apply (isCompact_Icc (a := (0 : X → X → ℝ)) (b := fun x _ => p x)).of_isClosed_subset cl
+  intro w hw
+  refine ⟨hw.1, fun x y => ?_⟩
+  change w x y ≤ p x
+  rw [← hw.2.1 x]
+  exact single_le_sum (fun y _ => hw.1 x y) (mem_univ y)
+
+private theorem mix_transport {p q : X → ℝ} {w z : X → X → ℝ}
+    (hw : Transport p q w) (hz : Transport p q z) {a b : ℝ}
+    (ha : 0 ≤ a) (hb : 0 ≤ b) (hab : a + b = 1) :
+    Transport p q (fun i j => a * w i j + b * z i j) := by
+  refine ⟨fun i j => add_nonneg (mul_nonneg ha (hw.1 i j)) (mul_nonneg hb (hz.1 i j)), ?_, ?_⟩
+  · intro i
+    rw [sum_add_distrib, ← mul_sum, ← mul_sum, hw.2.1, hz.2.1, ← add_mul, hab, one_mul]
+  · intro j
+    rw [sum_add_distrib, ← mul_sum, ← mul_sum, hw.2.2, hz.2.2, ← add_mul, hab, one_mul]
+
+/-- Strong weighted transport duality, in threshold form. -/
+theorem global_duality (F : I → X → Y) (p q : X → ℝ) (ε : ℝ) :
+    Within F p q ε ↔ ∀ l : I → ℝ, (∀ i, 0 ≤ l i) →
+      ∃ w, Transport p q w ∧ ∑ i, l i * gap (F i) p q w ≤ (∑ i, l i) * ε := by
+  constructor
+  · rintro ⟨w,hw,hg⟩ l hl
+    refine ⟨w,hw,?_⟩
+    rw [sum_mul]
+    exact sum_le_sum fun i _ => mul_le_mul_of_nonneg_left (hg i) (hl i)
+  · intro h
+    let g := fun (w : X → X → ℝ) (i : I) => gap (F i) p q w
+    let T := g '' {w | Transport p q w}
+    have cont : Continuous g := by
+      apply continuous_pi
+      intro i
+      simp only [g,gap,agreement_fibers,inside]
+      fun_prop
+    have hk : IsCompact T := (transport_compact p q).image cont
+    have hc : Convex ℝ T := by
+      rintro _ ⟨w,hw,rfl⟩ _ ⟨z,hz,rfl⟩ a b ha hb hab
+      refine ⟨_,mix_transport hw hz ha hb hab,?_⟩
+      ext i
+      simp only [g, gap, agreement_fibers, inside, Pi.add_apply, Pi.smul_apply,
+        smul_eq_mul, sum_add_distrib, ← mul_sum]
+      linear_combination -(attainable (F i) p q) * hab
+    have test : ∀ l : I → ℝ, (∀ i, 0 ≤ l i) →
+        ∃ z ∈ T, ∑ i, l i * z i ≤ (∑ i, l i) * ε := by
+      intro l hl
+      obtain ⟨w,hw,he⟩ := h l hl
+      exact ⟨g w,⟨w,hw,rfl⟩,he⟩
+    obtain ⟨_,⟨w,hw,rfl⟩,hg⟩ := orthant_test T hc hk ε test
+    exact ⟨w,hw,hg⟩
+
+/-- Any d nonempty-indexed family admits regret at most 1 - 1/d. -/
+theorem report_count_bound [Nonempty I] (F : I → X → Y) :
+    GlobalBound F (1 - 1 / (Fintype.card I : ℝ)) := by
+  intro p q hp hq
+  apply (global_duality F p q _).mpr
+  intro l hl
+  obtain ⟨j,_,hj⟩ := exists_max_image univ l univ_nonempty
+  obtain ⟨w,hw,h0⟩ := (report_optimum (F j) hp hq).1
+  refine ⟨w,hw,?_⟩
+  have hsum : (∑ i, l i * gap (F i) p q w) + l j ≤ ∑ i, l i := by
+    rw [← sum_erase_add _ (fun i => l i * gap (F i) p q w) (mem_univ j),
+      h0, mul_zero, add_zero, ← sum_erase_add _ l (mem_univ j)]
+    exact add_le_add (sum_le_sum fun i _ => mul_le_of_le_one_right (hl i)
+      ((report_optimum (F i) hp hq).2 w hw).2) le_rfl
+  have hmax : (∑ i, l i) ≤ (Fintype.card I : ℝ) * l j := by
+    simpa only [sum_const,card_univ,nsmul_eq_mul] using
+      (sum_le_sum (s := univ) (fun i hi => hj i hi))
+  have hcard : 0 < (Fintype.card I : ℝ) := by exact_mod_cast (Fintype.card_pos (α := I))
+  have hdiv := (div_le_iff₀ hcard).mpr (hmax.trans_eq (mul_comm _ _))
+  rw [mul_sub, mul_one, ← mul_div_assoc, mul_one]
+  linarith
+
 #print axioms report_optimum
 #print axioms alphabet_bound
+#print axioms global_duality
+#print axioms report_count_bound
 end
 end FiniteReporting
