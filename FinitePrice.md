@@ -78,3 +78,16 @@ Two sharp obstructions on 2n states begin with cyclic reports, replacing the las
 * A copy of the first matching requires exactly 2n edits. No two rows in a Latin target can retain the same edge. Across the two copies, at least n deletions and n insertions are unavoidable. Restoring the missing cyclic matching again attains the bound.
 
 For n > 2 these give different distances at identical price. Even dividing by the n² edges of a Latin family, the unrestricted first example costs 2−2/n while its deficit tends to zero. This rules out stability tending to zero uniformly in n in this normalization. For inputs already made of perfect matchings, the second example costs 2/n after normalization, ruling out a dimension-independent linear rate in the deficit. Neither example proves a general upper rate for matching-only inputs.
+
+## Distinct perfect matchings can require nearly complete replacement
+
+The square-root conjecture fails. In fact no bound on edits divided by n² that tends to zero with the price deficit can hold uniformly in n, even when all reports are distinct as partitions.
+
+Take n = km with k ≥ 2. Each side has m blocks of k states. Within each block the matching is a cyclic shift of the k points. Report (a,b) uses shift a everywhere except in block b when b is nonzero, where it uses a+1. Reading block zero recovers a. Reading the location of the exceptional block, if any, recovers b. This proves distinctness even after label permutations.
+
+* `Blocks.exact_price` gives price 1−1/k. The k unmodified shifts furnish the lower bound. Every cell is a cell of one of those k partitions, so averaging their individual optimal couplings proves the upper bound via `cell_cover_bound`.
+* `partner_capacity` proves a general lower bound. If every state has at most k possible partners, no Latin target can keep more than k of its matches. This holds even when the target changes the split. Across 2n states, the resulting cost is at least 2n(n−k) unordered edge edits.
+* `Blocks.exact_edits` attains that bound. Keep the k unmodified shifts and complete them using translations of the product group. The n−k remaining translations move to different blocks. Every old edge of those rows is replaced.
+* `matching_diameter` bounds the cost by 2n² to any Latin target. With m=k the normalized minimum is 2−2/k and the deficit is 1/k−1/k². The theorem `Blocks.no_uniform_stability` simultaneously places the deficit below any positive ε and the distance to every Latin target above (2−ε)n².
+
+This resolves the dimension-independent question. It does not give a closed formula for the worst budget at each fixed n and deficit, or settle a stronger hypothesis requiring the deficit to be small compared with 1/n.
