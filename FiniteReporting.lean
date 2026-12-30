@@ -511,7 +511,8 @@ theorem repeated_sharp (d : ℝ) (hd : 0 ≤ d) (hd' : d ≤ 1) :
   by_cases hn : 2 ≤ n
   · by_contra! he
     obtain ⟨⟨x,hx,h⟩,_⟩ := (repeated_strict_iff p q hp hq hP hQ n hn).mp he
-    rcases x with _ | (_|_) <;> simp [p,q] at hx h <;> linarith
+    rcases x with _ | (_|_) <;> simp [p,q] at hx h
+    linarith
   · have hn' : n = 0 ∨ n = 1 := by omega
     rcases hn' with rfl|rfl
     · rw [iid_overlap p q hP hQ]
