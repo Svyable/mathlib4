@@ -1,0 +1,539 @@
+import Mathlib.Algebra.Order.BigOperators.GroupWithZero.Finset
+import Mathlib.Topology.Algebra.Ring.Real
+import Mathlib.Topology.Order.Compact
+import Mathlib.Topology.Instances.Real.Lemmas
+import Mathlib.Combinatorics.SimpleGraph.Coloring.Vertex
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.FunProp
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Data.Fintype.Perm
+import Mathlib.Tactic.Positivity
+import Mathlib.Algebra.BigOperators.Field
+import Mathlib.Data.Fintype.BigOperators
+import Mathlib.Tactic.Ring
+
+open Finset
+
+namespace FiniteReporting
+noncomputable section
+open scoped Classical
+variable {X : Type*} [Fintype X]
+
+def Transport (p q : X → ℝ) (w : X → X → ℝ) : Prop :=
+  (∀ x y, 0 ≤ w x y) ∧ (∀ x, ∑ y, w x y = p x) ∧ (∀ y, ∑ x, w x y = q y)
+
+private def inside (D : Finset X) (w : X → X → ℝ) := ∑ x ∈ D, ∑ y ∈ D, w x y
+
+private theorem opt_transport (p q : X → ℝ) (hp : ∀ x, 0 ≤ p x) (hq : ∀ x, 0 ≤ q x)
+    (hP : ∑ x, p x = 1) (hQ : ∑ x, q x = 1) (H : Finset (Finset X)) :
+    ∃ w, Transport p q w ∧ ∀ z, Transport p q z →
+      (∑ D ∈ H, inside D z) ≤ ∑ D ∈ H, inside D w := by
+  let K := {w | Transport p q w}
+  have cl : IsClosed K := by
+    unfold K Transport
+    simp only [Set.ofPred_and, Set.ofPred_forall]
+    refine IsClosed.inter (isClosed_iInter fun x => isClosed_iInter fun y =>
+      isClosed_le continuous_const (by fun_prop)) ?_
+    exact IsClosed.inter (isClosed_iInter fun x => isClosed_eq (by fun_prop) continuous_const)
+      (isClosed_iInter fun y => isClosed_eq (by fun_prop) continuous_const)
+  have cp : IsCompact K := by
+    apply (isCompact_Icc (a := (0 : X → X → ℝ)) (b := fun x _ => p x)).of_isClosed_subset cl
+    intro w hw
+    refine ⟨hw.1, fun x y => ?_⟩
+    change w x y ≤ p x
+    rw [← hw.2.1 x]
+    exact single_le_sum (fun y _ => hw.1 x y) (mem_univ y)
+  have ne : K.Nonempty := by
+    refine ⟨fun x y => p x * q y, fun x y => mul_nonneg (hp x) (hq y), ?_, ?_⟩
+    · intro x; rw [← mul_sum, hQ, mul_one]
+    · intro y; rw [← sum_mul, hP, one_mul]
+  have co : Continuous (fun w => ∑ D ∈ H, inside D w) := by unfold inside; fun_prop
+  obtain ⟨w, hw, hm⟩ := cp.exists_isMaxOn ne co.continuousOn
+  exact ⟨w, hw, fun _ hz => hm hz⟩
+
+private def atom (x y : X) (r : ℝ) (i j : X) :=
+  if i = x then if j = y then r else 0 else 0
+
+omit [Fintype X] in
+private theorem atom_sum (x y : X) (r : ℝ) (D : Finset X) :
+    inside D (atom x y r) = if x ∈ D ∧ y ∈ D then r else 0 := by
+  unfold inside atom
+  by_cases h : x ∈ D
+  · rw [sum_eq_single_of_mem x h]
+    · simp [h]
+    · intro i _ hi; simp [hi]
+  · rw [sum_eq_zero (fun i hi => by
+      have e : i ≠ x := fun e => h (e ▸ hi)
+      simp [e])]
+    simp [h]
+
+private theorem no_exchange (p q : X → ℝ) (H : Finset (Finset X))
+    (lam : ∀ C ∈ H, ∀ D ∈ H, C ⊆ D ∨ D ⊆ C ∨ _root_.Disjoint C D)
+    (w : X → X → ℝ) (hw : Transport p q w)
+    (opt : ∀ z, Transport p q z → (∑ D ∈ H, inside D z) ≤ ∑ D ∈ H, inside D w)
+    (C : Finset X) (hC : C ∈ H) (x y u v : X)
+    (hx : x ∈ C) (hy : y ∉ C) (hu : u ∉ C) (hv : v ∈ C)
+    (hxy : 0 < w x y) (huv : 0 < w u v) : False := by
+  let r := min (w x y) (w u v)
+  have hr : 0 < r := lt_min hxy huv
+  have hxu : x ≠ u := fun e => hu (e ▸ hx)
+  let z := fun i j => w i j - atom x y r i j - atom u v r i j +
+    atom x v r i j + atom u y r i j
+  have hz : Transport p q z := by
+    refine ⟨?_, ?_, ?_⟩
+    · intro i j
+      have ha (a b : X) : 0 ≤ atom a b r i j := by
+        unfold atom; split_ifs <;> first | exact hr.le | exact le_rfl
+      apply add_nonneg _ (ha _ _)
+      apply add_nonneg _ (ha _ _)
+      by_cases h : i = x
+      · subst i
+        by_cases e : j = y
+        · subst j; simp [atom, hxu, r]
+        · simpa [atom, hxu, e] using hw.1 x j
+      · by_cases a : i = u
+        · subst i
+          by_cases e : j = v
+          · subst j; simp [atom, h, r]
+          · simpa [atom, h, e] using hw.1 u j
+        · simpa [atom, h, a] using hw.1 i j
+    · intro i
+      simp only [z, sum_add_distrib, sum_sub_distrib, hw.2.1]
+      have ha (a b : X) : ∑ j, atom a b r i j = if i = a then r else 0 := by
+        by_cases h : i = a <;> simp [atom, h]
+      simp only [ha]
+      ring
+    · intro j
+      simp only [z, sum_add_distrib, sum_sub_distrib, hw.2.2]
+      have ha (a b : X) : ∑ i, atom a b r i j = if j = b then r else 0 := by simp [atom]
+      simp only [ha]
+      ring
+  have gain (D : Finset X) : inside D z = inside D w -
+      (if x ∈ D ∧ y ∈ D then r else 0) - (if u ∈ D ∧ v ∈ D then r else 0) +
+      (if x ∈ D ∧ v ∈ D then r else 0) + (if u ∈ D ∧ y ∈ D then r else 0) := by
+    simp only [← atom_sum, inside, z, sum_add_distrib, sum_sub_distrib]
+  apply (not_lt_of_ge (opt z hz))
+  refine sum_lt_sum ?_ ⟨C, hC, ?_⟩
+  · intro D hD
+    rw [gain]
+    rcases lam C hC D hD with h | h | h
+    · simp only [h hx, h hv, true_and, and_true]
+      by_cases a : u ∈ D <;> by_cases b : y ∈ D <;> simp [a, b]
+      linarith
+    · have hy' : y ∉ D := fun e => hy (h e)
+      have hu' : u ∉ D := fun e => hu (h e)
+      simp [hy', hu']
+      split <;> linarith
+    · have hx' := Finset.disjoint_left.mp h hx
+      have hv' := Finset.disjoint_left.mp h hv
+      simp [hx', hv']
+      split <;> linarith
+  · rw [gain]
+    simp [hx, hy, hu, hv, hr]
+
+
+/-- A common coupling saturates the sharp overlap bound on every laminar cell. -/
+theorem laminar_transport (p q : X → ℝ) (hp : ∀ x, 0 ≤ p x) (hq : ∀ x, 0 ≤ q x)
+    (hP : ∑ x, p x = 1) (hQ : ∑ x, q x = 1) (H : Finset (Finset X))
+    (lam : ∀ C ∈ H, ∀ D ∈ H, C ⊆ D ∨ D ⊆ C ∨ _root_.Disjoint C D) :
+    ∃ w, Transport p q w ∧ ∀ C ∈ H, (∑ x ∈ C, ∑ y ∈ C, w x y) =
+      min (∑ x ∈ C, p x) (∑ y ∈ C, q y) := by
+  obtain ⟨w, hw, opt⟩ := opt_transport p q hp hq hP hQ H
+  refine ⟨w, hw, fun C hC => ?_⟩
+  have leP : inside C w ≤ ∑ x ∈ C, p x := by
+    apply sum_le_sum
+    intro x _
+    rw [← hw.2.1 x]
+    exact sum_le_sum_of_subset_of_nonneg (subset_univ _) (fun y _ _ => hw.1 x y)
+  have leQ : inside C w ≤ ∑ y ∈ C, q y := by
+    unfold inside
+    rw [sum_comm]
+    apply sum_le_sum
+    intro y _
+    rw [← hw.2.2 y]
+    exact sum_le_sum_of_subset_of_nonneg (subset_univ _) (fun x _ _ => hw.1 x y)
+  change inside C w = _
+  apply le_antisymm (le_min leP leQ)
+  by_contra! hl
+  have out : ∃ x ∈ C, ∃ y ∉ C, 0 < w x y := by
+    by_contra! h
+    apply (not_le_of_gt (lt_min_iff.mp hl).1)
+    apply sum_le_sum
+    intro x hx
+    rw [← hw.2.1 x]
+    exact le_of_eq (sum_subset (subset_univ C)
+      (fun y _ hy => le_antisymm (h x hx y hy) (hw.1 x y))).symm
+  obtain ⟨x,hx,y,hy,hxy⟩ := out
+  apply (not_le_of_gt (lt_min_iff.mp hl).2)
+  unfold inside
+  conv => rhs; rw [sum_comm]
+  apply sum_le_sum
+  intro v hv
+  rw [← hw.2.2 v]
+  refine le_of_eq (sum_subset (subset_univ C) ?_).symm
+  intro u _ hu
+  exact le_antisymm (le_of_not_gt (no_exchange p q H lam w hw opt C hC x y u v hx hy hu hv hxy))
+    (hw.1 u v)
+
+
+variable {I Y : Type*} [Fintype Y]
+
+def Channel (K : X → Y → ℝ) := (∀ x y, 0 ≤ K x y) ∧ ∀ x, ∑ y, K x y = 1
+
+def reported (K : X → Y → ℝ) (d : X → ℝ) (y : Y) := ∑ x, d x * K x y
+
+def variation {Z : Type*} [Fintype Z] (d : Z → ℝ) := (∑ x, |d x|) / 2
+
+def cancelMass (K : X → Y → ℝ) (d : X → ℝ) (y : Y) :=
+  min (∑ x, max (d x) 0 * K x y) (∑ x, max (-d x) 0 * K x y)
+
+/-- Exact loss of half the L1 norm under a stochastic report. -/
+theorem variation_report (K : X → Y → ℝ) (hK : Channel K) (d : X → ℝ) :
+    variation (reported K d) = variation d - ∑ y, cancelMass K d y := by
+  have hy (y : Y) : |reported K d y| =
+      (∑ x, |d x| * K x y) - 2 * cancelMass K d y := by
+    let a := ∑ x, max (d x) 0 * K x y
+    let b := ∑ x, max (-d x) 0 * K x y
+    have plus : (∑ x, |d x| * K x y) = a + b := by
+      unfold a b
+      rw [← sum_add_distrib]
+      apply sum_congr rfl
+      intro x _
+      rw [← add_mul]
+      rcases le_total 0 (d x) with h|h
+      · rw [abs_of_nonneg h, max_eq_left h, max_eq_right (neg_nonpos.mpr h), add_zero]
+      · rw [abs_of_nonpos h, max_eq_right h, max_eq_left (neg_nonneg.mpr h), zero_add]
+    have sub : reported K d y = a - b := by
+      unfold reported a b
+      rw [← sum_sub_distrib]
+      apply sum_congr rfl
+      intro x _
+      rw [← sub_mul]
+      rcases le_total 0 (d x) with h|h
+      · rw [max_eq_left h, max_eq_right (neg_nonpos.mpr h), sub_zero]
+      · rw [max_eq_right h, max_eq_left (neg_nonneg.mpr h), zero_sub, neg_neg]
+    rw [plus, sub]
+    change |a - b| = a + b - 2 * min a b
+    rcases le_total a b with h|h
+    · rw [min_eq_left h, abs_of_nonpos (sub_nonpos.mpr h)]; ring
+    · rw [min_eq_right h, abs_of_nonneg (sub_nonneg.mpr h)]; ring
+  unfold variation
+  simp_rw [hy]
+  rw [sum_sub_distrib, ← mul_sum, sum_comm]
+  simp_rw [← mul_sum, hK.2, mul_one]
+  ring
+
+def conflict (d : I → X → ℝ) : SimpleGraph X where
+  Adj x z := ∃ i, d i x * d i z < 0
+  symm := ⟨by rintro x z ⟨i, hi⟩; exact ⟨i, by rwa [mul_comm]⟩⟩
+  loopless := ⟨by rintro x ⟨i, hi⟩; exact (mul_self_nonneg _).not_gt hi⟩
+
+private theorem cancels_iff (K : X → Y → ℝ) (hK : Channel K) (d : X → ℝ) (y : Y) :
+    0 < cancelMass K d y ↔ ∃ x z, 0 < K x y ∧ 0 < K z y ∧ d x * d z < 0 := by
+  have pos (v : X → ℝ) : 0 < (∑ x, max (v x) 0 * K x y) ↔
+      ∃ x, 0 < K x y ∧ 0 < v x := by
+    constructor
+    · intro h
+      by_contra! hn
+      apply h.not_ge
+      apply sum_nonpos
+      intro x _
+      rcases (hK.1 x y).eq_or_lt with e|e
+      · rw [← e, mul_zero]
+      · rw [max_eq_right (hn x e), zero_mul]
+    · rintro ⟨x, hx, hv⟩
+      exact lt_of_lt_of_le (mul_pos (lt_max_of_lt_left hv) hx)
+        (single_le_sum (f := fun z => max (v z) 0 * K z y)
+          (fun z _ => mul_nonneg (le_max_right _ _) (hK.1 z y)) (mem_univ x))
+  unfold cancelMass
+  rw [lt_min_iff, pos d, pos (fun x => -d x)]
+  constructor
+  · rintro ⟨⟨x,hx,h⟩, z,hz,h'⟩
+    exact ⟨x,z,hx,hz,mul_neg_of_pos_of_neg h (neg_pos.mp h')⟩
+  · rintro ⟨x,z,hx,hz,h⟩
+    rcases mul_neg_iff.mp h with h|h
+    · exact ⟨⟨x,hx,h.1⟩, z,hz,neg_pos.mpr h.2⟩
+    · exact ⟨⟨z,hz,h.2⟩, x,hx,neg_pos.mpr h.1⟩
+
+/-- Every nonempty support column must be an independent set. -/
+theorem lossless_iff (K : X → Y → ℝ) (hK : Channel K) (d : I → X → ℝ) :
+    (∀ i, variation (reported K (d i)) = variation (d i)) ↔
+      ∀ x z, (conflict d).Adj x z → ∀ y, 0 < K x y → 0 < K z y → False := by
+  have hn (i : I) (y : Y) : 0 ≤ cancelMass K (d i) y :=
+    le_min (sum_nonneg fun x _ => mul_nonneg (le_max_right _ _) (hK.1 x y))
+      (sum_nonneg fun x _ => mul_nonneg (le_max_right _ _) (hK.1 x y))
+  constructor
+  · rintro h x z ⟨i,hi⟩ y hx hz
+    have hp := (cancels_iff K hK (d i) y).mpr ⟨x,z,hx,hz,hi⟩
+    have hs := single_le_sum (f := cancelMass K (d i)) (fun a _ => hn i a) (mem_univ y)
+    linarith [h i, variation_report K hK (d i)]
+  · intro h i
+    rw [variation_report K hK, sub_eq_self]
+    apply sum_eq_zero
+    intro y _
+    apply le_antisymm _ (hn i y)
+    by_contra! hp
+    obtain ⟨x,z,hx,hz,hi⟩ := (cancels_iff K hK (d i) y).mp hp
+    exact h x z ⟨i,hi⟩ y hx hz
+
+/-- Minimum alphabet for any family of signed decision problems, including
+all pairwise TV contrasts. Randomized channels have the same threshold. -/
+theorem lossless_alphabet (d : I → X → ℝ) (n : ℕ) :
+    (∃ K : X → Fin n → ℝ, Channel K ∧
+      ∀ i, variation (reported K (d i)) = variation (d i)) ↔
+      (conflict d).chromaticNumber ≤ n := by
+  rw [SimpleGraph.chromaticNumber_le_iff_colorable]
+  constructor
+  · rintro ⟨K,hK,h⟩
+    have hp (x : X) : ∃ y, 0 < K x y := by
+      by_contra! hn
+      have hs := sum_nonpos (s := univ) (fun y _ => hn y)
+      rw [hK.2 x] at hs
+      exact one_pos.not_ge hs
+    choose c hc using hp
+    refine ⟨SimpleGraph.Coloring.mk c ?_⟩
+    intro x z hx he
+    exact (lossless_iff K hK d).mp h x z hx (c z) (he ▸ hc x) (hc z)
+  · rintro ⟨c⟩
+    let K := fun x y => if c x = y then (1 : ℝ) else 0
+    have hK : Channel K := by
+      refine ⟨fun x y => by unfold K; split <;> simp, fun x => ?_⟩
+      simp [K]
+    refine ⟨K,hK,(lossless_iff K hK d).mpr ?_⟩
+    intro x z hx y h1 h2
+    have hcx : c x = y := by by_contra e; simp [K, e] at h1
+    have hcz : c z = y := by by_contra e; simp [K, e] at h2
+    exact c.valid hx (hcx.trans hcz.symm)
+
+
+/-- With positive combined mass w and posterior r, the Bayes contrast for
+threshold t is w * (r - t). Null states may be discarded first. -/
+theorem posterior_alphabet (w r : X → ℝ) (hw : ∀ x, 0 < w x)
+    (hr : ∀ x, r x ∈ Set.Icc (0 : ℝ) 1) (n : ℕ) :
+    (∃ K : X → Fin n → ℝ, Channel K ∧
+      ∀ t : Set.Icc (0 : ℝ) 1, variation (reported K (fun x => w x * (r x - t.val))) =
+        variation (fun x => w x * (r x - t.val))) ↔ (univ.image r).card ≤ n := by
+  let d := fun (t : Set.Icc (0 : ℝ) 1) (x : X) => w x * (r x - t.val)
+  have edge (x y : X) (h : r x < r y) : (conflict d).Adj x y := by
+    let t : Set.Icc (0 : ℝ) 1 :=
+      ⟨(r x + r y) / 2, by constructor <;> linarith [(hr x).1, (hr y).2]⟩
+    refine ⟨t, mul_neg_of_neg_of_pos (mul_neg_of_pos_of_neg (hw x) ?_) (mul_pos (hw y) ?_)⟩
+    · change r x - (r x + r y) / 2 < 0; linarith
+    · change 0 < r y - (r x + r y) / 2; linarith
+  let T := univ.image r
+  rw [lossless_alphabet d n, SimpleGraph.chromaticNumber_le_iff_colorable]
+  constructor
+  · rintro ⟨c⟩
+    have rep (z : T) : ∃ x, r x = z.val := by
+      obtain ⟨x,_,hx⟩ := mem_image.mp z.property
+      exact ⟨x,hx⟩
+    choose f hf using rep
+    have inj : Function.Injective (fun z : T => c (f z)) := by
+      intro a b e
+      apply Subtype.ext
+      rw [← hf a, ← hf b]
+      rcases lt_trichotomy (r (f a)) (r (f b)) with h|h|h
+      · exact (c.valid (edge _ _ h) e).elim
+      · exact h
+      · exact (c.valid (edge _ _ h) e.symm).elim
+    simpa only [Fintype.card_coe, Fintype.card_fin] using Fintype.card_le_of_injective _ inj
+  · intro hn
+    have hc : Fintype.card T ≤ Fintype.card (Fin n) := by
+      rw [Fintype.card_coe, Fintype.card_fin]; exact hn
+    obtain ⟨e⟩ := Function.Embedding.nonempty_of_card_le hc
+    let c := fun x => e (⟨r x, mem_image_of_mem r (mem_univ x)⟩ : T)
+    refine ⟨SimpleGraph.Coloring.mk c ?_⟩
+    rintro x y ⟨t,ht⟩ he
+    have h : r x = r y := congrArg Subtype.val (e.injective he)
+    unfold d at ht
+    rw [h, mul_mul_mul_comm] at ht
+    exact (mul_nonneg (mul_pos (hw x) (hw y)).le (mul_self_nonneg _)).not_gt ht
+
+/-- A pair controls the coarsened coefficient iff its original variation
+minus its own cancellation dominates every adjusted pair. -/
+theorem contraction_witness {J : Type*} [Fintype J] [Nonempty J]
+    (K : X → Y → ℝ) (hK : Channel K) (P : J → X → ℝ) :
+    ∃ a b : J, (∀ i j, variation (reported K (P i - P j)) ≤
+      variation (reported K (P a - P b))) ∧
+      ∀ i j, variation (reported K (P i - P j)) = variation (reported K (P a - P b)) ↔
+        variation (P i - P j) - ∑ y, cancelMass K (P i - P j) y =
+          variation (P a - P b) - ∑ y, cancelMass K (P a - P b) y := by
+  obtain ⟨⟨a,b⟩,_,h⟩ := exists_max_image (univ : Finset (J × J))
+    (fun z => variation (reported K (P z.1 - P z.2))) univ_nonempty
+  refine ⟨a,b,fun i j => h (i,j) (mem_univ _), fun i j => ?_⟩
+  rw [variation_report K hK, variation_report K hK]
+
+
+
+def iidMass (p : X → ℝ) (n : ℕ) (v : Fin n → X) := ∏ i, p (v i)
+
+private theorem iid_sum (p : X → ℝ) (n : ℕ) :
+    ∑ v, iidMass p n v = (∑ x, p x)^n := by
+  simpa only [prod_const, card_univ, Fintype.card_fin, iidMass] using
+    (Fintype.prod_sum (fun (_ : Fin n) (x : X) => p x)).symm
+
+private theorem overlap_tv (p q : X → ℝ) (hP : ∑ x, p x = 1) (hQ : ∑ x, q x = 1) :
+    variation (p - q) = 1 - ∑ x, min (p x) (q x) := by
+  have h (x : X) : |(p - q) x| = p x + q x - 2 * min (p x) (q x) := by
+    rw [Pi.sub_apply]
+    rcases le_total (p x) (q x) with e|e
+    · rw [abs_of_nonpos (sub_nonpos.mpr e), min_eq_left e]; ring
+    · rw [abs_of_nonneg (sub_nonneg.mpr e), min_eq_right e]; ring
+  unfold variation
+  simp_rw [h]
+  rw [sum_sub_distrib, sum_add_distrib, ← mul_sum, hP, hQ]
+  ring
+
+private theorem iid_overlap (p q : X → ℝ) (hP : ∑ x, p x = 1) (hQ : ∑ x, q x = 1) (n : ℕ) :
+    variation (iidMass p n - iidMass q n) =
+      1 - ∑ v, min (iidMass p n v) (iidMass q n v) :=
+  overlap_tv _ _ (by rw [iid_sum, hP, one_pow]) (by rw [iid_sum, hQ, one_pow])
+
+omit [Fintype X] in
+private theorem word_le (p q : X → ℝ) (hp : ∀ x, 0 ≤ p x) (hq : ∀ x, 0 ≤ q x)
+    (n : ℕ) (v : Fin n → X) :
+    iidMass (fun x => min (p x) (q x)) n v ≤ min (iidMass p n v) (iidMass q n v) :=
+  le_min (prod_le_prod₀ (fun _ _ => le_min (hp _) (hq _)) (fun _ _ => min_le_left _ _))
+    (prod_le_prod₀ (fun _ _ => le_min (hp _) (hq _)) (fun _ _ => min_le_right _ _))
+
+theorem repeated_tv (p q : X → ℝ) (hp : ∀ x, 0 ≤ p x) (hq : ∀ x, 0 ≤ q x)
+    (hP : ∑ x, p x = 1) (hQ : ∑ x, q x = 1) (n : ℕ) :
+    variation (iidMass p n - iidMass q n) ≤ 1 - (1 - variation (p - q))^n := by
+  rw [iid_overlap p q hP hQ, overlap_tv p q hP hQ, sub_sub_cancel, ← iid_sum]
+  exact sub_le_sub_left (sum_le_sum fun v _ => word_le p q hp hq n v) _
+
+/-- Strictness is exactly a reversal of the likelihood ordering on the
+common positive support. One-sided overlap still gives equality. -/
+theorem repeated_strict_iff (p q : X → ℝ) (hp : ∀ x, 0 ≤ p x) (hq : ∀ x, 0 ≤ q x)
+    (hP : ∑ x, p x = 1) (hQ : ∑ x, q x = 1) (n : ℕ) (hn : 2 ≤ n) :
+    variation (iidMass p n - iidMass q n) < 1 - (1 - variation (p - q))^n ↔
+      (∃ x, 0 < p x ∧ p x < q x) ∧ (∃ y, 0 < q y ∧ q y < p y) := by
+  rw [iid_overlap p q hP hQ, overlap_tv p q hP hQ, sub_sub_cancel, ← iid_sum,
+    sub_lt_sub_iff_left]
+  let m := fun x => min (p x) (q x)
+  constructor
+  · intro h
+    have hh : ∃ v, iidMass m n v < min (iidMass p n v) (iidMass q n v) := by
+      by_contra! he
+      exact h.not_ge (sum_le_sum fun v _ => he v)
+    obtain ⟨v,hv⟩ := hh
+    have hm (i : Fin n) : 0 < m (v i) := by
+      by_contra! he
+      have hz := le_antisymm he (le_min (hp (v i)) (hq (v i)))
+      rcases le_total (p (v i)) (q (v i)) with h1|h1
+      · have h0 : p (v i) = 0 := (min_eq_left h1).symm.trans hz
+        have h2 := (lt_min_iff.mp hv).1
+        unfold iidMass at h2
+        rw [prod_eq_zero (mem_univ i) hz, prod_eq_zero (mem_univ i) h0] at h2
+        exact (lt_irrefl _ h2)
+      · have h0 : q (v i) = 0 := (min_eq_right h1).symm.trans hz
+        have h2 := (lt_min_iff.mp hv).2
+        unfold iidMass at h2
+        rw [prod_eq_zero (mem_univ i) hz, prod_eq_zero (mem_univ i) h0] at h2
+        exact (lt_irrefl _ h2)
+    constructor
+    · by_contra! he
+      apply (lt_min_iff.mp hv).2.not_ge
+      exact prod_le_prod₀ (fun i _ => hq _) fun i _ =>
+        le_min (he _ (lt_min_iff.mp (hm i)).1) le_rfl
+    · by_contra! he
+      apply (lt_min_iff.mp hv).1.not_ge
+      exact prod_le_prod₀ (fun i _ => hp _) fun i _ =>
+        le_min le_rfl (he _ (lt_min_iff.mp (hm i)).2)
+  · rintro ⟨⟨x,hx,hxy⟩, y,hy,hyx⟩
+    let i : Fin n := ⟨0, by omega⟩
+    let j : Fin n := ⟨1, by omega⟩
+    let v := fun a : Fin n => if a = i then x else y
+    have vx : v i = x := by simp [v]
+    have vy : v j = y := ite_eq_right (show j ≠ i by simp [j,i])
+    have hm (a : Fin n) : 0 < m (v a) := by
+      unfold m v
+      split
+      · exact lt_min hx (hx.trans hxy)
+      · exact lt_min (hy.trans hyx) hy
+    refine sum_lt_sum (fun u _ => word_le p q hp hq n u) ⟨v,mem_univ _,lt_min ?_ ?_⟩
+    · refine prod_lt_prod₀ (fun a _ => hm a) (fun a _ => min_le_left _ _) ⟨j,mem_univ _,?_⟩
+      rw [vy]
+      exact lt_of_le_of_lt (min_le_right _ _) hyx
+    · refine prod_lt_prod₀ (fun a _ => hm a) (fun a _ => min_le_right _ _) ⟨i,mem_univ _,?_⟩
+      rw [vx]
+      exact lt_of_le_of_lt (min_le_left _ _) hxy
+
+
+
+/-- Source points are (i,i), targets are (j,!j). Agreement of the first
+bit is diagonal mass, agreement of the second is off-diagonal mass. -/
+theorem crossing_tradeoff (w : Bool → Bool → ℝ)
+    (hw : Transport (fun _ => 1/2) (fun _ => 1/2) w) :
+    (∑ i, w i i) + (∑ i, w i (!i)) = 1 := by
+  have h := hw.2.1 true
+  have g := hw.2.1 false
+  simp only [Fintype.sum_bool, Bool.not_true, Bool.not_false] at h g ⊢
+  linarith
+
+/-- Every point on the tradeoff segment is realized by a coupling. -/
+theorem crossing_attain (a : ℝ) (ha : 0 ≤ a) (hb : a ≤ 1) :
+    ∃ w : Bool → Bool → ℝ, Transport (fun _ => 1/2) (fun _ => 1/2) w ∧
+      (∑ i, w i i) = a ∧ (∑ i, w i (!i)) = 1 - a := by
+  let w := fun i j : Bool => if i = j then a / 2 else (1-a) / 2
+  have hw : Transport (fun _ => 1/2) (fun _ => 1/2) w := by
+    refine ⟨fun i j => ?_, fun i => ?_, fun j => ?_⟩
+    · unfold w; split <;> linarith
+    · cases i <;> simp [w] <;> ring
+    · cases j <;> simp [w] <;> ring
+  have h : (∑ i, w i i) = a := by simp [w]; ring
+  exact ⟨w,hw,h,by linarith [crossing_tradeoff w hw]⟩
+
+/-- A three-letter experiment attains the amplification envelope at every
+prescribed one-observation distance, for every number of observations. -/
+theorem repeated_sharp (d : ℝ) (hd : 0 ≤ d) (hd' : d ≤ 1) :
+    ∃ p q : Option Bool → ℝ, (∀ x, 0 ≤ p x) ∧ (∀ x, 0 ≤ q x) ∧
+      (∑ x, p x) = 1 ∧ (∑ x, q x) = 1 ∧ variation (p - q) = d ∧
+      ∀ n : ℕ, variation (iidMass p n - iidMass q n) = 1 - (1 - d)^n := by
+  let p : Option Bool → ℝ := fun x => match x with
+    | none => 1 - d
+    | some true => d
+    | some false => 0
+  let q : Option Bool → ℝ := fun x => match x with
+    | none => 1 - d
+    | some true => 0
+    | some false => d
+  have hp (x) : 0 ≤ p x := by rcases x with _ | (_|_) <;> simp [p, hd, hd']
+  have hq (x) : 0 ≤ q x := by rcases x with _ | (_|_) <;> simp [q, hd, hd']
+  have hP : ∑ x, p x = 1 := by simp [Fintype.sum_option, p]
+  have hQ : ∑ x, q x = 1 := by simp [Fintype.sum_option, q]
+  have hv : variation (p - q) = d := by
+    rw [overlap_tv p q hP hQ]
+    simp [Fintype.sum_option, p, q, min_eq_left hd, min_eq_right hd]
+  refine ⟨p,q,hp,hq,hP,hQ,hv,fun n => ?_⟩
+  rw [← hv]
+  apply le_antisymm (repeated_tv p q hp hq hP hQ n)
+  by_cases hn : 2 ≤ n
+  · by_contra! he
+    obtain ⟨⟨x,hx,h⟩,_⟩ := (repeated_strict_iff p q hp hq hP hQ n hn).mp he
+    rcases x with _ | (_|_) <;> simp [p,q] at hx h <;> linarith
+  · have hn' : n = 0 ∨ n = 1 := by omega
+    rcases hn' with rfl|rfl
+    · rw [iid_overlap p q hP hQ]
+      simp [iidMass]
+    · rw [iid_overlap p q hP hQ, overlap_tv p q hP hQ]
+      have he (v : Fin 1 → Option Bool) :
+          min (iidMass p 1 v) (iidMass q 1 v) = iidMass (fun x => min (p x) (q x)) 1 v := by
+        simp [iidMass]
+      simp_rw [he]
+      rw [iid_sum]
+      simp
+
+#print axioms laminar_transport
+#print axioms variation_report
+#print axioms lossless_iff
+#print axioms lossless_alphabet
+#print axioms posterior_alphabet
+#print axioms contraction_witness
+#print axioms repeated_tv
+#print axioms repeated_strict_iff
+#print axioms crossing_tradeoff
+#print axioms crossing_attain
+#print axioms repeated_sharp
+end
+end FiniteReporting
