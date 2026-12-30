@@ -1988,6 +1988,7 @@ theorem partner_capacity {F G : I → X → Y} (hG : Latin G)
       _ ≤ _ := sum_le_sum_of_subset_of_nonneg (subset_univ _) (fun _ _ _ => Nat.zero_le _)
   have h := sum_le_sum (s := univ) fun x _ => localCost x
   rw [sum_const,card_univ,nsmul_eq_mul,← mul_assoc,sum_comm] at h
+  norm_cast at h
   unfold edits rowCost
   omega
 
@@ -1996,6 +1997,7 @@ theorem matching_diameter (F G : I → X → Y)
     edits F G ≤ Fintype.card I * Fintype.card X := by
   have h := sum_le_sum (s := univ) fun i _ => matching_upper _ _ (hf i) (hg.cell i)
   rw [sum_const,card_univ,nsmul_eq_mul,← mul_assoc] at h
+  norm_cast at h
   unfold edits
   omega
 
@@ -2011,13 +2013,17 @@ abbrev State (k m : ℕ) := Bool × Index k m
 def shift (i : Index k m) (b : Fin m) : Fin k :=
   if b ≠ 0 ∧ i.2 = b then i.1 + 1 else i.1
 
+private theorem base_shift (a : Fin k) (b : Fin m) : shift (a,0) b = a := by
+  unfold shift
+  rw [ite_eq_right (fun h => h.1 (Eq.symm h.2))]
 def family (i : Index k m) (x : State k m) : Index k m :=
   (if x.1 then shift i x.2.2 + x.2.1 else x.2.1, x.2.2)
 
 def target (i : Index k m) (x : State k m) : Index k m :=
   if x.1 then i + x.2 else x.2
 
-theorem target_latin : Latin (@target k m _ _) := by
+omit [NeZero k] [NeZero m] in
+theorem target_latin : Latin (@target k m) := by
   refine ⟨fun a => (true,a),fun b => (false,b),fun i a => i+a,?_,?_,?_,?_,?_,?_,?_⟩
   · exact fun _ _ e => congrArg Prod.snd e
   · exact fun _ _ e => congrArg Prod.snd e
@@ -2033,6 +2039,8 @@ theorem distinct [Nontrivial (Fin k)] (i j : Index k m)
   have eq (b : Fin m) : shift i b = shift j b := by
     have he := (h (true,(0,b)) (false,(shift i b,b))).mp (by simp [family])
     simpa [family] using he.symm
+  have hk : 1 < k := by
+    simpa using Fintype.one_lt_card_iff_nontrivial.mpr (inferInstance : Nontrivial (Fin k))
   have first : i.1 = j.1 := by simpa [shift] using eq 0
   apply Prod.ext first
   by_contra ne
@@ -2040,8 +2048,10 @@ theorem distinct [Nontrivial (Fin k)] (i j : Index k m)
   · have hj : j.2 ≠ 0 := fun e => ne (hi.trans e.symm)
     have hh := eq j.2
     simp [shift,hj,ne,first] at hh
+    omega
   · have hh := eq i.2
-    simp [shift,hi,ne.symm,first] at hh
+    simp [shift,hi,Ne.symm ne,first] at hh
+    omega
 
 private theorem cell_eq (i : Index k m) (x y : State k m) :
     family i y = family i x ↔
@@ -2078,7 +2088,7 @@ theorem exact_edits :
     obtain ⟨a,_,rfl⟩ := mem_image.mp hi
     funext x
     rcases x with ⟨b,u,v⟩
-    cases b <;> simp [family,target,shift,Prod.ext_iff]
+    cases b <;> simp [family,target,base_shift,Prod.ext_iff]
   have hu : (∑ i : Index k m, rowCost (family i) (target i)) ≤
       (k*m-k) * (2 * (k*m) * 2) := by
     rw [← sum_sdiff (subset_univ S)]
@@ -2093,6 +2103,7 @@ theorem exact_edits :
     rw [sum_const,card_sdiff_of_subset (subset_univ S),hs,nsmul_eq_mul] at h
     simpa [Index,State] using h
   rw [show (k*m-k) * (2 * (k*m) * 2) = 2 * (k*m) * (k*m-k) * 2 by ring] at hu
+  norm_cast at h
   unfold edits
   omega
 
@@ -2106,11 +2117,109 @@ theorem price_lower : 1 - 1 / (k : ℝ) ≤ (price (@family k m _ _) : ℝ) := b
   · intro i
     refine ⟨Equiv.addLeft (i,0),?_⟩
     rintro ⟨a,b⟩
-    simp [family,shift,Prod.ext_iff]
+    simp [family,base_shift,Prod.ext_iff]
   · intro y z i j hi hj
     have eq := congrArg Prod.fst (hi.symm.trans hj)
-    simpa [family,shift] using eq
+    simpa [family,base_shift] using eq
 end Blocks
+
+
+section Cover
+open scoped Classical
+omit [DecidableEq X] [DecidableEq Y] [DecidableEq I]
+
+private theorem by_cell (f : X → Y) (w : X → X → ℝ) :
+    agreement f w = ∑ z, ∑ x ∈ fiber f z, ∑ y ∈ fiber f z, w x y := by
+  unfold agreement fiber
+  simp_rw [sum_filter]
+  conv => rhs; rw [sum_comm]
+  apply sum_congr rfl
+  intro x _
+  rw [sum_eq_single_of_mem (f x) (mem_univ _)]
+  · simp only [ite_true]
+    apply sum_congr rfl
+    intro y _
+    rw [eq_comm (a := f x) (b := f y)]
+  · intro z _ hz
+    simp [Ne.symm hz]
+
+/-- It suffices to cover cells, even when the resulting reports mix cells
+from several different partitions. -/
+theorem cell_cover_bound {J : Type*} [Fintype J] [Nonempty J]
+    (F : I → X → Y) (R : J → X → Y)
+    (cover : ∀ i z, ∃ j, fiber (F i) z = fiber (R j) z) :
+    GlobalBound F (1 - 1 / (Fintype.card J : ℝ)) := by
+  intro p q hp hq
+  have opt (j : J) : ∃ w, Transport p q w ∧ ∀ z,
+      (∑ x ∈ fiber (R j) z, ∑ y ∈ fiber (R j) z, w x y) =
+        min (marginal (R j) p z) (marginal (R j) q z) := by
+    have lam : ∀ C ∈ univ.image (fiber (R j)), ∀ D ∈ univ.image (fiber (R j)),
+        C ⊆ D ∨ D ⊆ C ∨ Disjoint C D := by
+      intro C hc D hd
+      obtain ⟨a,_,rfl⟩ := mem_image.mp hc
+      obtain ⟨b,_,rfl⟩ := mem_image.mp hd
+      by_cases e : a = b
+      · subst b; exact Or.inl (Subset.refl _)
+      exact Or.inr (Or.inr (Finset.disjoint_left.mpr fun _ h k =>
+        e ((mem_filter.mp h).2.symm.trans (mem_filter.mp k).2)))
+    obtain ⟨w,hw,h⟩ := laminar_transport p q hp.1 hq.1 hp.2 hq.2 _ lam
+    exact ⟨w,hw,fun z => h _ (mem_image_of_mem _ (mem_univ z))⟩
+  choose w hw he using opt
+  have bound (i : I) : attainable (F i) p q ≤ ∑ j, agreement (F i) (w j) := by
+    simp_rw [by_cell]
+    rw [sum_comm]
+    apply sum_le_sum
+    intro z _
+    obtain ⟨j,e⟩ := cover i z
+    unfold marginal
+    rw [e,← show (∑ x ∈ fiber (R j) z, ∑ y ∈ fiber (R j) z, w j x y) =
+      min (∑ x ∈ fiber (R j) z, p x) (∑ y ∈ fiber (R j) z, q y) from he j z]
+    exact single_le_sum (fun k _ => sum_nonneg fun x _ =>
+      sum_nonneg fun y _ => (hw k).1 x y) (mem_univ j)
+  let n : ℝ := Fintype.card J
+  have hn : 1 ≤ n := by
+    unfold n
+    exact_mod_cast (show 1 ≤ Fintype.card J from Fintype.card_pos)
+  have each (i : I) : ∑ j, gap (F i) p q (w j) ≤ n - 1 := by
+    simp only [gap,sum_sub_distrib,sum_const,card_univ,nsmul_eq_mul]
+    have ha : attainable (F i) p q ≤ 1 :=
+      (sum_le_sum fun z _ => min_le_left (marginal (F i) p z) (marginal (F i) q z)).trans_eq
+        (law_marginal _ hp).2
+    change n * _ - _ ≤ n - 1
+    linarith only [bound i,mul_le_mul_of_nonneg_left ha (sub_nonneg.mpr hn)]
+  apply (global_duality F p q _).mpr
+  intro l hl
+  obtain ⟨j,_,hj⟩ := exists_min_image univ (fun j => ∑ i, l i * gap (F i) p q (w j)) univ_nonempty
+  refine ⟨w j,hw j,?_⟩
+  have hu := sum_le_sum (s := univ) fun k hk => hj k hk
+  rw [sum_const,card_univ,nsmul_eq_mul,sum_comm] at hu
+  have h2 : (∑ i, ∑ k, l i * gap (F i) p q (w k)) ≤ (∑ i, l i) * (n - 1) := by
+    rw [sum_mul]
+    apply sum_le_sum
+    intro i _
+    rw [← mul_sum]
+    exact mul_le_mul_of_nonneg_left (each i) (hl i)
+  have hn0 : 0 < n := by linarith
+  apply le_of_mul_le_mul_left _ hn0
+  refine (hu.trans h2).trans_eq ?_
+  change _ = n * (_ * (1 - 1 / n))
+  rw [mul_left_comm n,mul_sub,mul_one,mul_div_cancel₀ _ hn0.ne']
+
+end Cover
+
+theorem Blocks.exact_price (k m : ℕ) [NeZero k] [NeZero m] :
+    (price (@Blocks.family k m _ _) : ℝ) = 1 - 1 / (k : ℝ) := by
+  refine le_antisymm ((sharp _ _).mp ?_) Blocks.price_lower
+  have cover (i : Blocks.Index k m) (z : Blocks.Index k m) :
+      ∃ j : Fin k, fiber (Blocks.family i) z = fiber (Blocks.family (j,0)) z := by
+    refine ⟨Blocks.shift i z.2,?_⟩
+    ext x
+    rcases x with ⟨a,u,b⟩
+    by_cases e : b = z.2
+    · subst b
+      simp [fiber,Blocks.family,Prod.ext_iff,Blocks.base_shift]
+    · simp [fiber,Blocks.family,Prod.ext_iff,e]
+  simpa using cell_cover_bound (@Blocks.family k m _ _) (fun j : Fin k => Blocks.family (j,0)) cover
 
 #print axioms partner_capacity
 #print axioms matching_diameter
@@ -2120,6 +2229,8 @@ end Blocks
 #print axioms Blocks.lower
 #print axioms Blocks.exact_edits
 #print axioms Blocks.price_lower
+#print axioms cell_cover_bound
+#print axioms Blocks.exact_price
 #print axioms Latin.cell
 #print axioms constant_cost
 #print axioms damaged_price
