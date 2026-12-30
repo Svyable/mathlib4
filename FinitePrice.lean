@@ -1722,7 +1722,8 @@ theorem edits_zero (F G : I → X → Y) :
     have hs : f x + f y ≤ rowCost (F i) (G i) := by
       have ht := sum_le_sum_of_subset_of_nonneg (f := f) (subset_univ ({x,y} : Finset X))
         (fun _ _ _ => Nat.zero_le _)
-      simpa [hxy] using ht
+      rw [sum_pair hxy] at ht
+      exact ht
     have hu := single_le_sum (f := fun j => rowCost (F j) (G j))
       (fun _ _ => Nat.zero_le _) (mem_univ i)
     unfold edits at h
@@ -1871,6 +1872,82 @@ theorem matching_upper (f g : X → Y) (hf : ∀ x, (fiber f (f x)).card = 2)
 
 end Partner
 
+
+def repeated (m : ℕ) (i : Fin (m+1)) :=
+  cyclicReports (m+1) (if i = Fin.last m then 0 else i)
+
+theorem repeated_price (m : ℕ) [NeZero m] :
+    (price (repeated m) : ℝ) = 1 - 1 / (m : ℝ) := by
+  have e (i : Fin m) : repeated m i.castSucc = cyclicReports (m+1) i.castSucc := by
+    funext x
+    simp [repeated]
+  apply le_antisymm
+  · apply (sharp _ _).mp
+    have h := report_count_bound (fun i : Fin m => repeated m i.castSucc)
+    rw [Fintype.card_fin] at h
+    intro p q hp hq
+    obtain ⟨w,hw,hw'⟩ := h p q hp hq
+    refine ⟨w,hw,?_⟩
+    intro i
+    cases i using Fin.lastCases with
+    | cast j => exact hw' j
+    | last =>
+      have he : repeated m (Fin.last m) = repeated m (Fin.castSucc (0 : Fin m)) := by
+        rw [e]
+        simp [repeated]
+      rw [he]
+      exact hw' 0
+  · have hg := ((price_iff (repeated m) _).mp le_rfl).2
+    suffices h : 1 - 1 / (Fintype.card (Fin m) : ℝ) ≤ price (repeated m) by simpa using h
+    apply sparse_agreement_bound (repeated m) (fun i : Fin m => i.castSucc)
+      (fun y => (false,y)) (fun y => (true,y)) _ _ _ hg
+    · intro j; rw [e]; exact ⟨Equiv.refl _,fun _ => rfl⟩
+    · intro j; rw [e]; exact ⟨Equiv.addLeft j.castSucc,fun _ => rfl⟩
+    · intro y z i j hi hj
+      rw [e] at hi hj
+      change y = i.castSucc + z at hi
+      change y = j.castSucc + z at hj
+      exact Fin.castSucc_injective m (add_right_cancel (hi.symm.trans hj))
+
+
+theorem repeated_distance (m : ℕ) [NeZero m] :
+    (∀ i x, (fiber (repeated m i) (repeated m i x)).card = 2) ∧
+    (∀ G : Fin (m+1) → Bool × Fin (m+1) → Fin (m+1), Latin G →
+      2 * (m+1) ≤ edits (repeated m) G) ∧
+    edits (repeated m) (cyclicReports (m+1)) = 2 * (m+1) := by
+  have hm := Nat.pos_of_ne_zero (NeZero.ne m)
+  let : Nontrivial (Fin (m+1)) := Fintype.one_lt_card_iff_nontrivial.mp
+    (by rw [Fintype.card_fin]; omega)
+  have hc := (latin_iff (cyclicReports (m+1)) (by simp)).mp
+    (by simpa using (cyclic_extremal (m+1)).2)
+  have cells (i x) : (fiber (repeated m i) (repeated m i x)).card = 2 := hc.cell (if i = Fin.last m then 0 else i) x
+  have lower (G : Fin (m+1) → Bool × Fin (m+1) → Fin (m+1)) (hg : Latin G) :
+      2 * (m+1) ≤ edits (repeated m) G := by
+    have ne : (0 : Fin (m+1)) ≠ Fin.last m := by
+      intro h
+      have hv := congrArg Fin.val h
+      simp only [Fin.val_zero,Fin.val_last] at hv
+      omega
+    have h1 := repeated_row hg 0 (Fin.last m) ne (cyclicReports (m+1) 0) (hc.cell 0)
+    have h2 := sum_le_sum_of_subset_of_nonneg
+      (f := fun i => rowCost (repeated m i) (G i))
+      (subset_univ ({0,Fin.last m} : Finset (Fin (m+1)))) (fun _ _ _ => Nat.zero_le _)
+    rw [sum_pair ne] at h2
+    have e : repeated m 0 = cyclicReports (m+1) 0 := by simp [repeated]
+    have e' : repeated m (Fin.last m) = cyclicReports (m+1) 0 := by simp [repeated]
+    rw [e,e'] at h2
+    rw [Fintype.card_prod,Fintype.card_bool,Fintype.card_fin] at h1
+    unfold edits
+    omega
+  refine ⟨cells,lower,le_antisymm ?_ (lower _ hc)⟩
+  unfold edits
+  rw [sum_eq_single_of_mem (Fin.last m) (mem_univ _)]
+  · have h := matching_upper _ _ (cells (Fin.last m)) (hc.cell (Fin.last m))
+    rw [Fintype.card_prod,Fintype.card_bool,Fintype.card_fin] at h
+    omega
+  · intro i _ hi
+    simp [rowCost,changed,repeated,hi]
+
 #print axioms Latin.cell
 #print axioms constant_cost
 #print axioms damaged_price
@@ -1882,6 +1959,8 @@ end Partner
 #print axioms Latin.unique
 #print axioms repeated_row
 #print axioms matching_upper
+#print axioms repeated_price
+#print axioms repeated_distance
 #print axioms Trade.latin
 #print axioms Latin.trade
 #print axioms latin_iff
