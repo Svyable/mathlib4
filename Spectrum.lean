@@ -9,6 +9,10 @@ import Mathlib.Data.Fintype.Option
 
 import Mathlib.Data.Fintype.Perm
 
+import Mathlib.Algebra.BigOperators.Expect
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Tactic.Ring
+
 open Finset
 namespace Equiv.Perm
 variable {α : Type*} [Fintype α] (S : Finset α)
@@ -364,4 +368,116 @@ theorem joint_realizable_iff (σ : Perm S) (t : S → ℕ) :
 
 #print axioms joint_card
 #print axioms joint_realizable_iff
+end Equiv.Perm
+
+namespace Equiv.Perm
+open scoped BigOperators
+variable {α : Type*} [Fintype α] (S : Finset α)
+
+private abbrev Above (a : S → ℕ) (N : ℕ) :=
+  {t : S → ℕ // (∀ x, a x < t x) ∧ ∑ x, t x ≤ N}
+
+omit [Fintype α] in
+private theorem min_mass (a t : S → ℕ) (h : ∀ x, a x < t x) :
+    (∑ x, a x) + S.card ≤ ∑ x, t x := by
+  calc
+    _ = ∑ x, (a x + 1) := by simp [sum_add_distrib]
+    _ ≤ _ := sum_le_sum fun x _ => h x
+
+omit [Fintype α] in
+private noncomputable def aboveEquiv (a : S → ℕ) (N : ℕ)
+    (h : (∑ x, a x) + S.card ≤ N) :
+    Above S a N ≃ Sym (Option S) (N - (∑ x, a x) - S.card) := by
+  classical
+  let L := N - (∑ x, a x) - S.card
+  refine Equiv.trans ?_ (Sym.equivNatSumOfFintype (Option S) L).symm
+  exact {
+    toFun := fun t => ⟨fun o => match o with
+      | none => N - ∑ x, t.val x
+      | some x => t.val x - (a x + 1), by
+        rw [Fintype.sum_option]
+        have he : (∑ x, (t.val x - (a x + 1))) + ((∑ x, a x) + S.card) = ∑ x, t.val x := by
+          rw [show (∑ x, a x) + S.card = ∑ x, (a x + 1) by simp [sum_add_distrib],
+            ← sum_add_distrib]
+          exact sum_congr rfl fun x _ => Nat.sub_add_cancel (t.property.1 x)
+        change N - (∑ x, t.val x) + (∑ x, (t.val x - (a x + 1))) = L
+        have := t.property.2
+        unfold L
+        omega⟩
+    invFun := fun f => ⟨fun x => f.val (some x) + (a x + 1), by
+      refine ⟨fun x => by omega, ?_⟩
+      have hf := f.property
+      rw [Fintype.sum_option] at hf
+      unfold L at hf
+      simp [sum_add_distrib]
+      omega⟩
+    left_inv := by
+      intro t
+      apply Subtype.ext
+      funext x
+      exact Nat.sub_add_cancel (t.property.1 x)
+    right_inv := by
+      intro f
+      apply Subtype.ext
+      funext o
+      cases o with
+      | some x => exact Nat.add_sub_cancel _ _
+      | none =>
+        change N - (∑ x, (f.val (some x) + (a x + 1))) = f.val none
+        have hf := f.property
+        rw [Fintype.sum_option] at hf
+        unfold L at hf
+        simp [sum_add_distrib]
+        omega }
+
+theorem tail_card (B : Finset (Perm S)) (a : S → ℕ) :
+    Nat.card {p : Perm α // p.firstReturnPerm S ∈ B ∧ ∀ x, a x < p.firstReturnTime S x} =
+      B.card * (Fintype.card α - ∑ x, a x).choose S.card *
+        Nat.factorial (Fintype.card α - S.card) := by
+  classical
+  let N := Fintype.card α
+  let E := {p : Perm α // p.firstReturnPerm S ∈ B ∧ ∀ x, a x < p.firstReturnTime S x}
+  by_cases h : (∑ x, a x) + S.card ≤ N
+  · let T := Above S a N
+    let e := aboveEquiv S a N h
+    letI : Fintype T := Fintype.ofEquiv _ e.symm
+    have ct : Fintype.card T = (N - ∑ x, a x).choose S.card := by
+      rw [Fintype.card_congr e, Sym.card_sym_eq_choose, Fintype.card_option,
+        Fintype.card_coe, show S.card + 1 + (N - (∑ x, a x) - S.card) - 1 =
+          N - ∑ x, a x by omega, Nat.choose_symm (show S.card ≤ N - ∑ x, a x by omega)]
+    let F := fun u : B × T => {p : Perm α //
+      p.firstReturnTime S = u.2.val ∧ p.firstReturnPerm S = u.1.val}
+    let g : (Σ u, F u) → E := fun ⟨u, p⟩ => ⟨p.val, by
+      rw [p.property.1, p.property.2]
+      exact ⟨u.1.property, u.2.property.1⟩⟩
+    have hg : Function.Bijective g := by
+      constructor
+      · rintro ⟨u, p⟩ ⟨v, q⟩ he
+        have he' : p.val = q.val := congrArg Subtype.val he
+        have huv : u = v := by
+          apply Prod.ext
+          · exact Subtype.ext (p.property.2.symm.trans (he'.symm ▸ q.property.2))
+          · exact Subtype.ext (p.property.1.symm.trans (he'.symm ▸ q.property.1))
+        subst v
+        exact congrArg (Sigma.mk u) (Subtype.ext he' : p = q)
+      · rintro ⟨p, hp⟩
+        exact ⟨⟨(⟨p.firstReturnPerm S, hp.1⟩,
+          ⟨p.firstReturnTime S, hp.2, p.sum_firstReturnTime_le_card S⟩), ⟨p, rfl, rfl⟩⟩, rfl⟩
+    have cf (u : B × T) : Nat.card (F u) = Nat.factorial (N - S.card) := by
+      unfold F
+      rw [joint_card, ite_eq_left ⟨fun x => Nat.zero_lt_of_lt (u.2.property.1 x), u.2.property.2⟩]
+    change Nat.card E = _
+    rw [← Nat.card_congr (Equiv.ofBijective g hg), Nat.card_sigma]
+    simp only [cf, sum_const, card_univ, Fintype.card_prod, Fintype.card_coe, ct, smul_eq_mul]
+  · have hm : S.card ≠ 0 := by
+      intro hz
+      have he : S = ∅ := card_eq_zero.mp hz
+      subst S
+      simp at h
+    let _ : IsEmpty E := ⟨fun p => h ((min_mass S a _ p.property.2).trans
+      (p.val.sum_firstReturnTime_le_card S))⟩
+    change Nat.card E = B.card * (N - ∑ x, a x).choose S.card * _
+    rw [Nat.card_of_isEmpty, Nat.choose_eq_zero_of_lt (by omega), mul_zero, zero_mul]
+
+#print axioms tail_card
 end Equiv.Perm
