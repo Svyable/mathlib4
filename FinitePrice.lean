@@ -216,16 +216,17 @@ private theorem ar_lin (F : I → X → Y) (j : AR X I Y) : Lin (ar F j) := by
 omit [Fintype X] [Fintype Y] in
 private theorem br_lin (F : I → X → Y) (j : BR X I) : Lin (br F j) := by
   rcases j with i | ⟨x,y⟩ <;> intro s t a b <;>
-    simp [br,L,U,V,hit,sum_add_distrib,← mul_sum] <;> ring
+    simp [br,L,U,V,hit,sum_add_distrib,← mul_sum]
+  ring
 
 omit [Fintype I] [Fintype Y] in
 private theorem ar_cast (F : I → X → Y) (j : AR X I Y) (a : A X I Y → ℚ) :
-    (ar F j a : ℝ) = ar F j (lift a) := by
+    ((ar F j a : ℚ) : ℝ) = ar F j (lift a) := by
   rcases j with k | (⟨⟩ | ⟨⟩) | ⟨⟨⟩ | ⟨⟩,i,y⟩ <;> simp [ar,P,Q,T,lift]
 
 omit [Fintype X] [Fintype Y] in
 private theorem br_cast (F : I → X → Y) (j : BR X I) (b : B X I → ℚ) :
-    (br F j b : ℝ) = br F j (lift b) := by
+    ((br F j b : ℚ) : ℝ) = br F j (lift b) := by
   rcases j with i | ⟨x,y⟩ <;> simp [br,L,U,V,hit,lift]
 
 
@@ -275,19 +276,20 @@ private theorem left_lin (ε : ℝ) (b : B X I → ℝ) :
     Lin (fun a : A X I Y → ℝ => test ε a b) := by
   unfold test num den P Q T
   refine diff (plus (plus ?_ ?_) ?_) (times _ (times _ ?_))
-  · exact total fun x => times _ (coord (.inl x))
-  · exact total fun x => times _ (coord (.inr (.inl x)))
-  · exact total fun i => scale _ (total fun y => coord (.inr (.inr (i,y))))
-  · exact total fun x => coord (.inl x)
+  · exact total fun x : X => times (U b x) (coord (K := A X I Y) (.inl x))
+  · exact total fun x : X => times (V b x) (coord (K := A X I Y) (.inr (.inl x)))
+  · exact total fun i : I => scale (L b i) (total fun y : Y =>
+      coord (K := A X I Y) (.inr (.inr (i,y))))
+  · exact total fun x : X => coord (K := A X I Y) (.inl x)
 
 omit [DecidableEq Y] in
 private theorem right_lin (ε : ℝ) (a : A X I Y → ℝ) : Lin (test ε a) := by
   unfold test num den L U V
   refine diff (plus (plus ?_ ?_) ?_) (times _ (scale _ ?_))
-  · exact total fun x => scale _ (coord (.inr (.inl x)))
-  · exact total fun x => scale _ (coord (.inr (.inr x)))
-  · exact total fun i => times _ (coord (.inl i))
-  · exact total fun i => coord (.inl i)
+  · exact total fun x : X => scale (P a x) (coord (K := B X I) (.inr (.inl x)))
+  · exact total fun x : X => scale (Q a x) (coord (K := B X I) (.inr (.inr x)))
+  · exact total fun i : I => times (∑ y, T a i y) (coord (K := B X I) (.inl i))
+  · exact total fun i : I => coord (K := B X I) (.inl i)
 
 
 private theorem cost (F : I → X → Y) (p q : X → ℝ) (l : I → ℝ) (x y : X) :
@@ -320,10 +322,13 @@ private theorem global_test (F : I → X → Y) {ε : ℝ} (h : GlobalBound F ε
   let m := ∑ x, P a x
   have eq : ∑ x, Q a x = m := le_antisymm
     (sub_nonneg.mp (ha (.inr (.inl false)))) (sub_nonneg.mp (ha (.inr (.inl true))))
+  have ef (i y) : fiber (F i) y = univ.filter (fun x => F i x = y) := by
+    ext x
+    simp [fiber]
   have tp (i y) : T a i y ≤ marginal (F i) (P a) y := by
-    simpa [ar, marginal, fiber] using ha (.inr (.inr (false,i,y)))
+    simpa [ar, marginal, ef] using ha (.inr (.inr (false,i,y)))
   have tq (i y) : T a i y ≤ marginal (F i) (Q a) y := by
-    simpa [ar, marginal, fiber] using ha (.inr (.inr (true,i,y)))
+    simpa [ar, marginal, ef] using ha (.inr (.inr (true,i,y)))
   unfold test num den
   apply sub_nonpos.mpr
   rcases (show 0 ≤ m from sum_nonneg fun i _ => hp i).eq_or_lt with hz|hm
@@ -432,8 +437,8 @@ private theorem quotient (F : I → X → Y) {a : A X I Y → ℚ} {b : B X I �
     (ha : ∀ j, 0 ≤ ar F j (lift a)) (hb : ∀ j, 0 ≤ br F j (lift b))
     {ε : ℝ} (he : 0 ≤ ε) :
     ((num a b / den a b : ℚ) : ℝ) ≤ ε ↔ test ε (lift a) (lift b) ≤ 0 := by
-  have hn : (num a b : ℝ) = num (lift a) (lift b) := by simp [num,P,Q,T,L,U,V,lift]
-  have hd : (den a b : ℝ) = den (lift a) (lift b) := by simp [den,P,L,lift]
+  have hn : ((num a b : ℚ) : ℝ) = num (lift a) (lift b) := by simp [num,P,Q,T,L,U,V,lift]
+  have hd : ((den a b : ℚ) : ℝ) = den (lift a) (lift b) := by simp [den,P,L,lift]
   have hd0 : 0 ≤ den (lift a) (lift b) :=
     mul_nonneg (sum_nonneg fun x _ => ha (.inl (.inl x))) (sum_nonneg fun i _ => hb (.inl i))
   rw [Rat.cast_div,hn,hd,test,sub_nonpos]
@@ -502,9 +507,56 @@ theorem sharp (F : I → X → Y) [Nonempty I] [Nonempty X] (ε : ℝ) :
   obtain ⟨w,hw,hw'⟩ := h p p hp hp
   exact (((report_optimum (F i) hp hp).2 w hw).1).trans (hw' i)
 
+
+/-- Every partition induced by F also occurs in G, possibly with different labels. -/
+def Included {D Z : Type*} (F : I → X → Y) (G : D → X → Z) : Prop :=
+  ∀ i, ∃ j, ∀ x y, F i x = F i y ↔ G j x = G j y
+
+variable {D Z : Type*} [Fintype D] [Fintype Z] [DecidableEq D] [DecidableEq Z]
+
+theorem price_mono {F : I → X → Y} {G : D → X → Z} (h : Included F G) :
+    price F ≤ price G := by
+  have hg := (price_iff G (price G)).mp le_rfl
+  suffices hle : (price F : ℝ) ≤ price G by exact_mod_cast hle
+  apply (price_iff F _).mpr
+  refine ⟨hg.1,?_⟩
+  intro p q hp hq
+  obtain ⟨w,hw,hw'⟩ := hg.2 p q hp hq
+  refine ⟨w,hw,?_⟩
+  intro i
+  obtain ⟨j,hj⟩ := h i
+  have same (z : X → X → ℝ) : agreement (F i) z = agreement (G j) z := by
+    unfold agreement
+    refine sum_congr rfl fun x _ => sum_congr rfl fun y _ => ?_
+    by_cases e : F i x = F i y
+    · simp [e,(hj x y).mp e]
+    · simp [e,mt (hj x y).mpr e]
+  obtain ⟨z,hz,hz'⟩ := (report_optimum (F i) hp hq).1
+  have h0 := ((report_optimum (G j) hp hq).2 z hz).1
+  have h1 := hw' j
+  unfold gap at hz' h0 h1 ⊢
+  rw [same] at hz' ⊢
+  linarith
+
+/-- Repeated reports, unused labels and relabellings leave the invariant unchanged. -/
+theorem price_congr {F : I → X → Y} {G : D → X → Z}
+    (h : Included F G) (k : Included G F) : price F = price G :=
+  le_antisymm (price_mono h) (price_mono k)
+
+theorem order_independent (F : I → X → Y) (js : List (AR X I Y)) (ks : List (BR X I))
+    (hj : ∀ j, j ∈ js) (hk : ∀ k, k ∈ ks) : priceOn F js ks = price F := by
+  have e (ε : ℝ) : (priceOn F js ks : ℝ) ≤ ε ↔ (price F : ℝ) ≤ ε :=
+    (priceOn_iff F js ks hj hk ε).trans (price_iff F ε).symm
+  have h : (priceOn F js ks : ℝ) = price F :=
+    le_antisymm ((e _).mpr le_rfl) ((e _).mp le_rfl)
+  exact_mod_cast h
+
 #print axioms ray_test
 #print axioms ray_ok
 #print axioms priceOn_iff
 #print axioms price_iff
 #print axioms sharp
+#print axioms price_mono
+#print axioms price_congr
+#print axioms order_independent
 end FinitePrice
