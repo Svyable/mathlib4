@@ -11,6 +11,10 @@ import Mathlib.Data.Fintype.Perm
 
 import Mathlib.Algebra.BigOperators.Expect
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Algebra.BigOperators.Field
+import Mathlib.Algebra.BigOperators.Group.Finset.Powerset
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.Positivity
 import Mathlib.Tactic.Ring
 
 open Finset
@@ -699,10 +703,115 @@ theorem longest_return_cdf (k : ℕ) :
     Fintype.card_perm, Fintype.card_coe, sum_const, smul_eq_mul] using
     joint_cdf S univ (fun _ => k)
 
+
+private theorem normalize_lifts (b c m N : ℕ) (h : m ≤ N) :
+    ((b * c * Nat.factorial (N - m) : ℕ) : ℚ) / Nat.factorial N =
+      (b : ℚ) / Nat.factorial m * ((c : ℚ) / N.choose m) := by
+  have hr : (Nat.factorial (N - m) : ℚ) ≠ 0 := by exact_mod_cast (Nat.factorial_pos _).ne'
+  have hm : (Nat.factorial m : ℚ) ≠ 0 := by exact_mod_cast (Nat.factorial_pos _).ne'
+  have hc : (N.choose m : ℚ) ≠ 0 := by exact_mod_cast (Nat.choose_pos h).ne'
+  rw [← Nat.choose_mul_factorial_mul_factorial h]
+  simp only [Nat.cast_mul]
+  field_simp
+
+/-- The induced permutation event contributes its uniform mass independently
+of every thresholded binomial statistic of the labelled times. -/
+theorem mixed_factorization (B : Finset (Perm S)) (a k : S → ℕ) :
+    (𝔼 p : Perm α, (if p.firstReturnPerm S ∈ B then
+      ((∏ x, excessScore (p.firstReturnTime S x) (a x) (k x) : ℕ) : ℚ) else 0)) =
+    (B.card : ℚ) / Nat.factorial S.card *
+      (((Fintype.card α - ∑ x, a x).choose (S.card + ∑ x, k x) : ℚ) /
+        (Fintype.card α).choose S.card) := by
+  rw [mixed_expect, normalize_lifts _ _ _ _ (card_le_univ S)]
+
+/-- The longest-return CDF requires only one term per subset size. -/
+theorem longest_return_short (k : ℕ) :
+    (𝔼 p : Perm α, if univ.sup (p.firstReturnTime S) ≤ k then (1 : ℚ) else 0) =
+      ∑ j ∈ range (S.card + 1), (S.card.choose j : ℚ) * ((-1 : ℚ) ^ j *
+        (((Fintype.card α - j * k).choose S.card : ℚ) / (Fintype.card α).choose S.card)) := by
+  have hm : (Nat.factorial S.card : ℚ) ≠ 0 := by exact_mod_cast (Nat.factorial_pos _).ne'
+  rw [longest_return_cdf, sum_powerset, card_univ, Fintype.card_coe]
+  apply sum_congr rfl
+  intro j _
+  rw [show S.card.choose j = ((univ : Finset S).powersetCard j).card by simp only [card_powersetCard, card_univ, Fintype.card_coe]]
+  rw [← nsmul_eq_mul, ← sum_const]
+  apply sum_congr rfl
+  intro T hT
+  rw [(mem_powersetCard.mp hT).2, normalize_lifts _ _ _ _ (card_le_univ S), div_self hm, one_mul]
+
+/-- Square-free mixed moments for the numbers of skipped points. -/
+theorem skipped_product (T : Finset S) :
+    (𝔼 p : Perm α, ∏ x ∈ T, ((p.firstReturnTime S x - 1 : ℕ) : ℚ)) =
+      ((Fintype.card α).choose (S.card + T.card) : ℚ) / (Fintype.card α).choose S.card := by
+  have hm : (Nat.factorial S.card : ℚ) ≠ 0 := by exact_mod_cast (Nat.factorial_pos _).ne'
+  have h := mixed_factorization S univ (fun _ => 0) (fun x => if x ∈ T then 1 else 0)
+  have ht : (∑ x : S, if x ∈ T then 1 else 0 : ℕ) = T.card := by
+    rw [← sum_filter]
+    simp
+  simp only [mem_univ, ite_true, card_univ, Fintype.card_perm, Fintype.card_coe,
+    div_self hm, one_mul, sum_const_zero, Nat.sub_zero, ht] at h
+  rw [← h]
+  apply Finset.expect_congr rfl
+  intro p _
+  rw [Nat.cast_prod]
+  refine (prod_congr rfl ?_).trans (prod_subset (subset_univ T) ?_)
+  · intro x hx
+    simp [excessScore, hx, p.firstReturnTime_pos S x]
+  · intro x _ hx
+    simp [excessScore, hx, p.firstReturnTime_pos S x]
+
+private theorem adjacent_ratio (N m : ℕ) (h : m ≤ N) :
+    (N.choose (m + 1) : ℚ) / N.choose m = ((N : ℚ) - m) / (m + 1 : ℚ) := by
+  have hc : (N.choose m : ℚ) ≠ 0 := by exact_mod_cast (Nat.choose_pos h).ne'
+  have he := congrArg (Nat.cast : ℕ → ℚ) (Nat.choose_succ_right_eq N m)
+  simp only [Nat.cast_mul, Nat.cast_add, Nat.cast_one, Nat.cast_sub h] at he
+  apply (div_eq_div_iff hc (by positivity : (m : ℚ) + 1 ≠ 0)).mpr
+  rw [he, mul_comm]
+
+theorem skipped_mean (x : S) :
+    (𝔼 p : Perm α, ((p.firstReturnTime S x - 1 : ℕ) : ℚ)) =
+      ((Fintype.card α : ℚ) - S.card) / (S.card + 1 : ℚ) := by
+  simpa only [prod_singleton, card_singleton, adjacent_ratio _ _ (card_le_univ S)] using
+    skipped_product S {x}
+
+/-- Distinct labelled delays have strictly negative covariance unless all
+points are retained. Subtracting one from each time preserves covariance. -/
+theorem skipped_covariance (x y : S) (hne : x ≠ y) :
+    (𝔼 p : Perm α, ((p.firstReturnTime S x - 1 : ℕ) : ℚ) *
+      ((p.firstReturnTime S y - 1 : ℕ) : ℚ)) -
+    (𝔼 p : Perm α, ((p.firstReturnTime S x - 1 : ℕ) : ℚ)) *
+      (𝔼 p : Perm α, ((p.firstReturnTime S y - 1 : ℕ) : ℚ)) =
+    -(((Fintype.card α : ℚ) - S.card) * (Fintype.card α + 1 : ℚ)) /
+      ((S.card + 1 : ℚ)^2 * (S.card + 2 : ℚ)) := by
+  have hh := skipped_product S {x,y}
+  simp only [prod_insert (show x ∉ ({y} : Finset S) by simp [hne]), prod_singleton,
+    card_insert_of_notMem (show x ∉ ({y} : Finset S) by simp [hne]), card_singleton] at hh
+  rw [hh, skipped_mean, skipped_mean]
+  have h := card_le_univ S
+  rcases h.eq_or_lt with h | h
+  · rw [h, Nat.choose_eq_zero_of_lt (by omega)]
+    simp
+  have hc : ((Fintype.card α).choose (S.card + 1) : ℚ) ≠ 0 :=
+    by exact_mod_cast (Nat.choose_pos h).ne'
+  have he := adjacent_ratio (Fintype.card α) (S.card + 1) h
+  have hm := adjacent_ratio (Fintype.card α) S.card h.le
+  have hp := congrArg (fun z : ℚ => z * (((Fintype.card α).choose (S.card + 1) : ℚ) /
+    (Fintype.card α).choose S.card)) he
+  dsimp only at hp
+  rw [div_mul_div_cancel₀ _ hc, hm, Nat.cast_add, Nat.cast_one] at hp
+  rw [← Nat.add_assoc, hp]
+  field_simp
+  <;> ring
+
 #print axioms tail_card
 #print axioms mixed_sum
 #print axioms mixed_expect
 #print axioms joint_tail
 #print axioms joint_cdf
 #print axioms longest_return_cdf
+#print axioms mixed_factorization
+#print axioms longest_return_short
+#print axioms skipped_product
+#print axioms skipped_mean
+#print axioms skipped_covariance
 end Equiv.Perm
