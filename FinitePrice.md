@@ -65,3 +65,16 @@ Normalize the weights l to sum to one. Put T = Σ lᵢ Aᵢ and M = T − r. A c
 For `stability_sharp`, take the cyclic construction, give a fresh state a new label in every report, and move a fraction 1−c of the left law to that state. Each marginal TV is 1−c and the exact loss of this pair is c(1−1/n). These are sharp **pair** examples. The underlying family still contains the original extremizer. This does not establish sharpness restricted to globally worst pairs of nonextremal families.
 
 The endpoint cannot be included in general. In `boundary_failure` a third report distinguishes the two sides of a two-report extremizer. The original two reports certify r = 1/2, yet the mean TV is 1/3, exceeding the proposed 1/4. The stability theorem controls marginal laws. It does not assert a bound on edits to a Latin square.
+
+## Structural stability in agreement graph edits
+
+One edit adds or deletes one unordered pair of distinct states within one report's agreement graph. A label permutation costs zero. Replacing one matching edge by another costs two. We measure endpoint symmetric difference, with no requirement that intermediate graphs be partitions. The implementation adds both directed incidences and divides by two.
+
+For fixed finite types with 2n states, n ≥ 2 reports, and a reference Latin family H, `best_repair` minimizes over all Latin targets, including alternative splits of the states. `profile_exact` gives an exhaustive finite minimax formula at each rational deficit d ≥ 0, and proves attainment on both sides. `zero_radius` says the budget is zero precisely when d is strictly smaller than the ceiling minus the largest sub-ceiling price. This is an enumerative characterization. It does not give a closed expression for that breakpoint or an efficient search.
+
+Two sharp obstructions on 2n states begin with cyclic reports, replacing the last row. Both have price 1 − 1/(n−1) and hence deficit 1/(n(n−1)).
+
+* A constant final report requires exactly 2n(n−1) edits. Every target must remove all but n edges of the complete graph in this row. Restoring the missing cyclic matching attains this bound.
+* A copy of the first matching requires exactly 2n edits. No two rows in a Latin target can retain the same edge. Across the two copies, at least n deletions and n insertions are unavoidable. Restoring the missing cyclic matching again attains the bound.
+
+For n > 2 these give different distances at identical price. Even dividing by the n² edges of a Latin family, the unrestricted first example costs 2−2/n while its deficit tends to zero. This rules out stability tending to zero uniformly in n in this normalization. For inputs already made of perfect matchings, the second example costs 2/n after normalization, ruling out a dimension-independent linear rate in the deficit. Neither example proves a general upper rate for matching-only inputs.
