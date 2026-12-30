@@ -41,3 +41,27 @@ The second condition makes the n agreement events disjoint under every coupling.
 For necessity, `rational_adversary` extracts a maximizing pair and weights from the finite formula whenever the price is positive. At the ceiling, optimizing report j bounds its weight by the mean weight. As this holds for every j, the weights are equal. Every coupling optimal for j must lose one on all other reports. Hence every individual optimum equals one. Coupling independently inside each matching cell of j gives positive mass to every supported pair matching j. A second match would violate the unit loss on that other report.
 
 For a positive p-atom x, the n matching cells in the opposite support are disjoint and each has mass at least p(x). So p(x) ≤ 1/n, and likewise for q. The supports are disjoint by the second condition. Theorem `extremal_size` forces at least 2n states. At equality `Trade.tight` forces every state to carry mass 1/n in exactly one law. Theorem `cyclic_extremal` attains this on two copies of the residues modulo n. Report i returns y on the first copy and i+y on the second. For n=3 this gives six states and price 2/3.
+
+## Classification at the minimum size
+
+For n ≥ 2 and exactly 2n states, `latin_iff` says that the ceiling is attained precisely when the states can be split into two lists u and v of length n and there is a Latin square s such that
+
+    Fᵢ(uₐ) = Fᵢ(vᵦ)   iff   s(i,a) = b.
+
+Rows are reports, columns are left states, and symbols are right states. This describes equality of labels within each report. Different reports can use different names for the same symbol, and unused labels are harmless.
+
+The two uniform supports give the lists. Fix a left state. Each report must match it to at least one right state by marginal balance, and the n matches are distinct by the trade condition. Since there are only n right states these exhaust the possibilities. This proves the column bijections and uniqueness of the matches. Interchanging the sides gives the row bijections. Conversely, uniform laws on the two sides of any such square give a trade.
+
+## Quantitative stability
+
+Write r for a loss certified against every coupling of a pair p,q by a fixed nonzero vector of nonnegative report weights. Put Aᵢ = 1 − TV(pᵢ,qᵢ), where pᵢ and qᵢ are the two reported laws. For n ≥ 2 and r > (n−2)/(n−1), `stability` proves
+
+    meanᵢ TV(pᵢ,qᵢ) ≤ 1 − nr/(n−1).
+
+The mean is unweighted. By `near_extremal`, a family in this range has a rational worst pair satisfying the inequality at its global price.
+
+Normalize the weights l to sum to one. Put T = Σ lᵢ Aᵢ and M = T − r. A coupling optimizing report i yields lᵢ Aᵢ ≤ M. The strict threshold forces (n−1)Aᵢ > n−2 for every i by summing the other inequalities. With a the mean of the Aᵢ, multiply each inequality by the positive coefficient Bᵢ = (n−1)Aᵢ − (n−2)a. Their sum is na. Expanding the squares (n−1)lᵢ(Aᵢ−a)² gives naT − (n−1)a² ≤ naM. Cancelling yields the stated result.
+
+For `stability_sharp`, take the cyclic construction, give a fresh state a new label in every report, and move a fraction 1−c of the left law to that state. Each marginal TV is 1−c and the exact loss of this pair is c(1−1/n). These are sharp **pair** examples. The underlying family still contains the original extremizer. This does not establish sharpness restricted to globally worst pairs of nonextremal families.
+
+The endpoint cannot be included in general. In `boundary_failure` a third report distinguishes the two sides of a two-report extremizer. The original two reports certify r = 1/2, yet the mean TV is 1/3, exceeding the proposed 1/4. The stability theorem controls marginal laws. It does not assert a bound on edits to a Latin square.
