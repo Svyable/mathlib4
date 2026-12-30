@@ -2767,6 +2767,7 @@ def orderRow (i : Fin m) : Fin m :=
   if m % 2 = 1 ∨ 2*i.val < m then i
   else if _h : i.val + 1 = m then ⟨m/2,by omega⟩ else ⟨i.val+1,by omega⟩
 
+omit [NeZero m] in
 theorem order_bij : Function.Bijective (@orderRow m) := by
   apply Finite.injective_iff_bijective.mp
   intro a b e
@@ -2778,6 +2779,7 @@ theorem order_bij : Function.Bijective (@orderRow m) := by
 def symbol (i : Fin m) : Fin m :=
   if _e : 2*i.val < m then ⟨2*i.val,by omega⟩ else ⟨2*i.val+1-m-m%2,by omega⟩
 
+omit [NeZero m] in
 theorem symbol_inj : Function.Injective (@symbol m) := by
   intro a b e
   have he := congrArg Fin.val e
@@ -2806,7 +2808,7 @@ theorem diagonal (i : Fin m) (h : i ≠ lastIndex m) : orderRow i + i = symbol i
       split_ifs <;> (try dsimp only) <;> omega
     rw [Nat.mod_eq_sub_mod he,Nat.mod_eq_of_lt (by omega)]
     unfold symbol orderRow
-    split_ifs <;> (try dsimp only) <;> omega
+    split_ifs <;> dsimp only <;> omega
 
 def cyclicCore (m : ℕ) [NeZero m] : Core m where
   L i a := orderRow i + a
@@ -2886,6 +2888,57 @@ theorem six_iff (C : ℝ) (hc : 0 ≤ C) :
 
 end Pinned
 
+
+namespace Prolong
+open Pinned
+variable {m : ℕ}
+
+/-- Repeating any core row gives exactly the old ceiling. -/
+theorem core_price (C : Core m) (F : Idx m → Space m → Idx m)
+    (h : ∀ i, F (some i) = report (Option.map (C.L i)))
+    (j : Fin m) (hj : F none = F (some j)) :
+    (price F : ℝ) = 1 - 1 / (m : ℝ) := by
+  let : Nonempty (Fin m) := ⟨j⟩
+  apply le_antisymm
+  · apply (sharp _ _).mp
+    have hh := report_count_bound (fun i : Fin m => F (some i))
+    rw [Fintype.card_fin] at hh
+    intro p q hp hq
+    obtain ⟨w,hw,hw'⟩ := hh p q hp hq
+    refine ⟨w,hw,?_⟩
+    rintro (_|i)
+    · rw [hj]; exact hw' j
+    · exact hw' i
+  · have ht : Trade (fun i : Fin m => F (some i))
+        (spread (fun a : Fin m => (true,some a))) (spread (fun a : Fin m => (false,some a))) := by
+      refine square_trade _ _ C.L C.rows C.cols ?_
+      intro i a b
+      simp [h,report]
+    have hg := ((price_iff F _).mp le_rfl).2
+    obtain ⟨w,hw,hw'⟩ := hg _ _ ht.1 ht.2.1
+    have he := trade_lower _ ht (ε := (price F : ℝ)) ⟨w,hw,fun i => hw' (some i)⟩
+    simpa using he
+
+theorem core_six (C : Core m) (F : Idx m → Space m → Idx m)
+    (h : ∀ i, F (some i) = report (Option.map (C.L i)))
+    (j : Fin m) (hj : F none = F (some j)) :
+    Latin (repair C) ∧ (edits F (repair C) : ℝ) ≤ 6 * scale F := by
+  let : NeZero m := ⟨by have := j.isLt; omega⟩
+  have hc : ∀ x, (fiber (F none) (F none x)).card = 2 := by
+    rw [hj,h]
+    exact report_cell (mapped _ (C.rows j).1)
+  have hu := repair_bound C F h hc
+  have hs : scale F = scale (@family m _) := by
+    unfold scale
+    rw [core_price C F h j hj,exact_price]
+  refine ⟨latin_repair C,?_⟩
+  rw [hs]
+  have hb : (edits F (repair C) : ℝ) ≤ 6*m := by
+    exact_mod_cast (show edits F (repair C) ≤ 6*m by omega)
+  linarith [scale_ge m]
+
+end Prolong
+
 #print axioms Prolong.rows
 #print axioms Prolong.transpose_eq
 #print axioms Prolong.columns
@@ -2898,6 +2951,8 @@ end Pinned
 #print axioms Prolong.cyclic_repair
 #print axioms Pinned.scale_ge
 #print axioms Pinned.six_iff
+#print axioms Prolong.core_price
+#print axioms Prolong.core_six
 #print axioms broken_edge
 #print axioms shared_edge_bound
 #print axioms Pinned.perfect
