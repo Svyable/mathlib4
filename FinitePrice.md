@@ -91,3 +91,14 @@ Take n = km with k ≥ 2. Each side has m blocks of k states. Within each block 
 * `matching_diameter` bounds the cost by 2n² to any Latin target. With m=k the normalized minimum is 2−2/k and the deficit is 1/k−1/k². The theorem `Blocks.no_uniform_stability` simultaneously places the deficit below any positive ε and the distance to every Latin target above (2−ε)n².
 
 This resolves the dimension-independent question. It does not give a closed formula for the worst budget at each fixed n and deficit, or settle a stronger hypothesis requiring the deficit to be small compared with 1/n.
+
+## Dimension-sensitive stability needs a coefficient of at least six
+
+Let n = m+1. The proposed inequality in unordered edge edits reads D ≤ C n³ δ, where δ = 1−1/n−price. The target may choose any Latin split. In the following constructions a report matches the two exceptional states together and uses one cyclic shift on the other 2m states, except where explicitly changed.
+
+* In `Pinned.family`, use the m shifts and repeat shift zero once. The original m shifts attain price 1−1/m on the ordinary states, while the duplicate adds no constraint. Hence δ = 1/(mn).
+* No target can use the same edge twice. The two identical reports alone therefore cost at least 2n edits together. Outside these two reports, at most one target report can keep the exceptional pair. Breaking it costs at least four edits because both endpoints need new partners and another old edge must break. This yields D ≥ 2n+4(n−3) = 6n−12 for n ≥ 3. The argument never assumes a fixed bipartition of the target.
+* Thus C = 2 fails for every n ≥ 5. Since n³δ = n²/(n−1), any coefficient below six fails at arbitrarily large sizes.
+* In `Pinned.varied`, switch the two partners at the exceptional and zero positions in the duplicate. This costs four edits. Now all partitions are distinct. The m original shifts still force price at least 1−1/m, and the row triangle inequality gives D ≥ 6n−16. The same asymptotic obstruction follows even with distinct reports.
+
+These are lower bounds. Neither optimality of six nor the existence of a universal finite coefficient is established. For the switched family only a lower bound on its price is used.
