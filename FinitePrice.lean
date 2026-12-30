@@ -902,10 +902,12 @@ section Size
 open scoped Classical
 omit [DecidableEq X] [DecidableEq Y] [DecidableEq I]
 
+omit [Fintype I] [Fintype Y] in
 theorem Trade.symm {F : I → X → Y} {p q : X → ℝ} (h : Trade F p q) : Trade F q p :=
   ⟨h.2.1,h.1,fun i => (h.2.2.1 i).symm,fun x y hx hy i j hi hj =>
     h.2.2.2 y x hy hx i j hi.symm hj.symm⟩
 
+omit [Fintype Y] in
 /-- Matching a positive atom in each report consumes disjoint portions of
 the opposite law. -/
 theorem Trade.atom_bound {F : I → X → Y} {p q : X → ℝ} (h : Trade F p q) (x : X) :
@@ -936,6 +938,7 @@ theorem Trade.atom_bound {F : I → X → Y} {p q : X → ℝ} (h : Trade F p q)
       exact sum_le_sum fun y _ => one y
     _ = 1 := h.2.1.2
 
+omit [Fintype Y] in
 theorem Trade.combined [Nontrivial I] {F : I → X → Y} {p q : X → ℝ}
     (h : Trade F p q) (x : X) : (Fintype.card I : ℝ) * (p x + q x) ≤ 1 := by
   rcases (h.1.1 x).eq_or_lt with hp|hp
@@ -944,6 +947,16 @@ theorem Trade.combined [Nontrivial I] {F : I → X → Y} {p q : X → ℝ}
   · rw [← hq,add_zero]; exact h.atom_bound x
   obtain ⟨i,j,hij⟩ := exists_pair_ne I
   exact (hij (h.2.2.2 x x hp hq i j rfl rfl)).elim
+
+omit [Fintype Y] in
+/-- At minimum size every state carries exactly one full atom across the two laws. -/
+theorem Trade.tight [Nontrivial I] {F : I → X → Y} {p q : X → ℝ}
+    (h : Trade F p q) (hs : Fintype.card X = 2 * Fintype.card I) (x : X) :
+    (Fintype.card I : ℝ) * (p x + q x) = 1 := by
+  refine point_eq (g := fun _ => 1) h.combined ?_ x
+  rw [← mul_sum,sum_add_distrib,h.1.2,h.2.1.2,sum_const,card_univ,hs,nsmul_eq_mul]
+  push_cast
+  ring
 
 end Size
 
@@ -988,6 +1001,7 @@ theorem cyclic_extremal (n : ℕ) [NeZero n] :
 #print axioms Trade.combined
 #print axioms extremal_size
 #print axioms cyclic_extremal
+#print axioms Trade.tight
 #print axioms ray_test
 #print axioms ray_ok
 #print axioms priceOn_iff
