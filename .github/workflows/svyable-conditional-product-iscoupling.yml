@@ -1,0 +1,81 @@
+name: Held conditional-product coupling compatibility
+on:
+  push:
+    branches: ['ci/conditional-product-iscoupling-compatibility']
+    paths: ['.github/workflows/svyable-conditional-product-iscoupling.yml']
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 6cfd26ef7dea438907713e779e8181b3b8d9b03c
+          persist-credentials: false
+      - name: Exact source pins and Lean
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "6cfd26ef7dea438907713e779e8181b3b8d9b03c"
+          test "$(git hash-object Mathlib/MeasureTheory/Measure/ConditionalProduct.lean)" = 60df99521f6421d16f79fa3b3bf1fe07b71e7c5f
+          test "$(git hash-object Mathlib/MeasureTheory/Measure/Coupling.lean)" = 04e6e98b7efcff972565042030f17aede67372fd
+          test "$(git hash-object Mathlib/MeasureTheory/Measure/ConditionalProductCoupling.lean)" = 5d01531b72c86a879e3eafbc5c9725a4c1b94d3a
+          test "$(git hash-object docs/references.bib)" = f8fab1360c7c7af7e2b48ca48c059b8a83d00154
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Selective cache and direct build
+        shell: bash
+        run: |
+          set -euxo pipefail
+          lake exe cache get Mathlib/MeasureTheory/Measure/Prod.lean Mathlib/MeasureTheory/Measure/FiniteMeasureProd.lean Mathlib/MeasureTheory/Measure/Prokhorov.lean
+          lake build Mathlib.MeasureTheory.Measure.ConditionalProduct Mathlib.MeasureTheory.Measure.Coupling Mathlib.MeasureTheory.Measure.ConditionalProductCoupling
+          for src in ConditionalProduct Coupling ConditionalProductCoupling; do
+            lake env lean -DwarningAsError=true -Dlinter.mathlibStandardSet=true "Mathlib/MeasureTheory/Measure/$src.lean"
+            if grep -nE '\b(sorry|admit|native_decide)\b|^[[:space:]]*axiom ' "Mathlib/MeasureTheory/Measure/$src.lean"; then exit 1; fi
+          done
+      - name: Exact named standard-only axiom audits and native public client
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cat > AuditConditionalProductCoupling.lean <<'LEAN'
+          import Mathlib.MeasureTheory.Measure.ConditionalProductCoupling
+          open MeasureTheory MeasureTheory.Measure
+          #print axioms MeasureTheory.Measure.isCoupling_conditionalProduct
+          #print axioms MeasureTheory.Measure.exists_isCoupling_iff_map_eq_of_countable
+          #print axioms MeasureTheory.Measure.map_fst_conditionalProduct
+          #print axioms MeasureTheory.Measure.map_snd_conditionalProduct
+          #print axioms MeasureTheory.Measure.ae_eq_conditionalProduct
+          #print axioms MeasureTheory.Measure.exists_coupling_iff_map_eq_of_countable
+          #print axioms MeasureTheory.Measure.IsCoupling.isFiniteMeasure
+          example : (conditionalProduct (dirac (0 : ℕ)) (dirac 0) id id).IsCoupling (dirac 0) (dirac 0) :=
+            isCoupling_conditionalProduct _ _ measurable_id measurable_id rfl
+          example : ¬ ∃ ρ : Measure (ℕ × ℕ), ρ.IsCoupling (dirac 0) (dirac 1) ∧
+              (fun z : ℕ × ℕ ↦ z.1) =ᵐ[ρ] (fun z ↦ z.2) := by
+            intro h
+            have he := (exists_isCoupling_iff_map_eq_of_countable (dirac (0 : ℕ)) (dirac 1)
+              measurable_id measurable_id).mp h
+            rw [map_id, map_id] at he
+            have ht := congrArg (fun m : Measure ℕ ↦ m {0}) he
+            simp at ht
+          LEAN
+          lake env lean -DwarningAsError=true AuditConditionalProductCoupling.lean | tee audit.log
+          python3 - <<'PY'
+          import re
+          names = re.findall(r'^#print axioms (.+)$', open('AuditConditionalProductCoupling.lean').read(), re.M)
+          rows = re.findall(r"'(MeasureTheory\.Measure\.[^']+)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)", open('audit.log').read())
+          assert len(rows) == len(names) == 7, rows
+          assert {n for n, _ in rows} == set(names)
+          for name, ax in rows:
+              assert set(filter(None,map(str.strip,ax.split(',')))) <= {'propext','Classical.choice','Quot.sound'}, (name,ax)
+          print("PASS: seven exact named standard-only declarations")
+          PY
+      - name: Independent fresh exported kernel replay
+        shell: bash
+        run: |
+          set -euxo pipefail
+          lake env leanexport Mathlib.MeasureTheory.Measure.ConditionalProductCoupling -- \
+            MeasureTheory.Measure.isCoupling_conditionalProduct \
+            MeasureTheory.Measure.exists_isCoupling_iff_map_eq_of_countable > conditional-product-coupling.ndjson
+          lake env leanchecker --from-export conditional-product-coupling.ndjson
