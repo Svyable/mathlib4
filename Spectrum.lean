@@ -688,8 +688,10 @@ theorem joint_cdf (B : Finset (Perm S)) (u : S → ℕ) :
   rw [← mul_sum, mul_div_assoc]
   have h := joint_tail S B (fun x => if x ∈ T then u x else 0)
   have he : (∑ x, if x ∈ T then u x else 0) = ∑ x ∈ T, u x := by
-    rw [← sum_filter]
-    simp
+    have hf : (univ : Finset S).filter (fun x => x ∈ T) = T := by
+      ext x
+      rw [mem_filter, and_iff_right (mem_univ x)]
+    rw [← sum_filter, hf]
   rw [Fintype.expect_eq_sum_div_card, he] at h
   rw [h]
 
@@ -746,8 +748,11 @@ theorem skipped_product (T : Finset S) :
   have hm : (Nat.factorial S.card : ℚ) ≠ 0 := by exact_mod_cast (Nat.factorial_pos _).ne'
   have h := mixed_factorization S univ (fun _ => 0) (fun x => if x ∈ T then 1 else 0)
   have ht : (∑ x : S, if x ∈ T then 1 else 0 : ℕ) = T.card := by
-    rw [← sum_filter]
-    simp
+    have hf : (univ : Finset S).filter (fun x => x ∈ T) = T := by
+      ext x
+      rw [mem_filter, and_iff_right (mem_univ x)]
+    rw [← sum_filter, hf]
+    simp only [sum_const, smul_eq_mul, mul_one]
   simp only [mem_univ, ite_true, card_univ, Fintype.card_perm, Fintype.card_coe,
     div_self hm, one_mul, sum_const_zero, Nat.sub_zero, ht] at h
   rw [← h]
@@ -797,11 +802,10 @@ theorem skipped_covariance (x y : S) (hne : x ≠ y) :
   have hm := adjacent_ratio (Fintype.card α) S.card h.le
   have hp := congrArg (fun z : ℚ => z * (((Fintype.card α).choose (S.card + 1) : ℚ) /
     (Fintype.card α).choose S.card)) he
-  dsimp only at hp
-  rw [div_mul_div_cancel₀ _ hc, hm, Nat.cast_add, Nat.cast_one] at hp
+  rw [div_mul_div_cancel₀ hc, hm, Nat.cast_add, Nat.cast_one] at hp
   rw [← Nat.add_assoc, hp]
   field_simp
-  <;> ring
+  ring
 
 #print axioms tail_card
 #print axioms mixed_sum
