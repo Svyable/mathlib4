@@ -173,7 +173,11 @@ private theorem next_surj (σ : Perm S) (d : S → ℕ) :
     Function.Surjective (nextSlot S σ d) := by
   rintro ⟨x, ⟨_ | k, hk⟩⟩
   · refine ⟨⟨σ.symm x, Fin.last _⟩, ?_⟩
-    simp [nextSlot]
+    have e := congrArg (fun y : S => (⟨y, 0⟩ : Slots S d)) (σ.apply_symm_apply x)
+    change nextSlot S σ d ⟨σ.symm x, Fin.last _⟩ = ⟨x, 0⟩
+    unfold nextSlot
+    rw [dif_neg (show ¬ d (σ.symm x) < d (σ.symm x) from lt_irrefl _)]
+    exact e
   · refine ⟨⟨x, ⟨k, by omega⟩⟩, ?_⟩
     simp [nextSlot, show k < d x by omega]
 
@@ -190,7 +194,9 @@ private theorem path_step (σ : Perm S) (d : S → ℕ) (p : Perm α)
     (b : Slots S d) : p (pathAt S d p b) = pathAt S d p (nextSlot S σ d b) := by
   rcases b with ⟨x, i⟩
   have he : (p ^ p.firstReturnTime S x) x.val = (σ x).val :=
-    congrArg Subtype.val (congrFun hp x)
+    by
+      change (p.firstReturnPerm S x).val = (σ x).val
+      rw [hp]
   rw [ht] at he
   by_cases hi : i.val < d x
   · simp [nextSlot, hi, pathAt, pow_succ', mul_apply]
@@ -300,7 +306,8 @@ private theorem count_paths (σ : Perm S) (d : S → ℕ)
     let p := q * (e f)⁻¹
     have step (b : B) : p (f b) = f (r b) := by
       change q ((e f)⁻¹ (f b)) = q (j (r b))
-      rw [← he f hf b, inv_apply_self]
+      rw [← he f hf b]
+      exact congrArg q ((e f).symm_apply_apply _)
     obtain ⟨ht, hp, hpath⟩ := path_read S σ d p f hf hzero step
     refine ⟨⟨p, ht, hp⟩, Subtype.ext ?_⟩
     change p * e (pathAt S d p) = q
@@ -328,7 +335,7 @@ theorem joint_card (σ : Perm S) (t : S → ℕ) :
     rw [hd] at hc
     exact hc
   · rename_i h
-    letI : IsEmpty {p : Perm α // p.firstReturnTime S = t ∧ p.firstReturnPerm S = σ} :=
+    let _ : IsEmpty {p : Perm α // p.firstReturnTime S = t ∧ p.firstReturnPerm S = σ} :=
       ⟨fun p => h ((realizable_iff S t).mp ⟨p.val, p.property.1⟩)⟩
     exact Nat.card_of_isEmpty
 
@@ -341,7 +348,7 @@ theorem joint_realizable_iff (σ : Perm S) (t : S → ℕ) :
     exact (realizable_iff S t).mp ⟨p, ht⟩
   · intro h
     have hc := joint_card S σ t
-    rw [if_pos h] at hc
+    rw [ite_eq_left h] at hc
     have hn := Nat.card_pos_iff.mp (hc.symm ▸ Nat.factorial_pos (Fintype.card α - S.card) :
       0 < Nat.card {p : Perm α // p.firstReturnTime S = t ∧ p.firstReturnPerm S = σ})
     obtain ⟨p⟩ := hn.1
