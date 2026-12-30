@@ -1206,8 +1206,8 @@ omit [Fintype X] in
 private theorem word_le (p q : X → ℝ) (hp : ∀ x, 0 ≤ p x) (hq : ∀ x, 0 ≤ q x)
     (n : ℕ) (v : Fin n → X) :
     iidMass (fun x => min (p x) (q x)) n v ≤ min (iidMass p n v) (iidMass q n v) :=
-  le_min (prod_le_prod₀ (fun i _ => le_min (hp _) (hq _)) (fun i _ => min_le_left _ _))
-    (prod_le_prod₀ (fun i _ => le_min (hp _) (hq _)) (fun i _ => min_le_right _ _))
+  le_min (prod_le_prod₀ (fun _ _ => le_min (hp _) (hq _)) (fun _ _ => min_le_left _ _))
+    (prod_le_prod₀ (fun _ _ => le_min (hp _) (hq _)) (fun _ _ => min_le_right _ _))
 
 theorem repeated_tv (p q : X → ℝ) (hp : ∀ x, 0 ≤ p x) (hq : ∀ x, 0 ≤ q x)
     (hP : ∑ x, p x = 1) (hQ : ∑ x, q x = 1) (n : ℕ) :
@@ -1266,10 +1266,76 @@ theorem repeated_strict_iff (p q : X → ℝ) (hp : ∀ x, 0 ≤ p x) (hq : ∀ 
       · exact lt_min (hy.trans hyx) hy
     refine sum_lt_sum (fun u _ => word_le p q hp hq n u) ⟨v,mem_univ _,lt_min ?_ ?_⟩
     · refine prod_lt_prod₀ (fun a _ => hm a) (fun a _ => min_le_left _ _) ⟨j,mem_univ _,?_⟩
-      rw [vy, min_eq_right hyx.le]; exact hyx
+      rw [vy]
+      exact lt_of_le_of_lt (min_le_right _ _) hyx
     · refine prod_lt_prod₀ (fun a _ => hm a) (fun a _ => min_le_right _ _) ⟨i,mem_univ _,?_⟩
-      rw [vx, min_eq_left hxy.le]; exact hxy
+      rw [vx]
+      exact lt_of_le_of_lt (min_le_left _ _) hxy
 
+
+
+/-- Source points are (i,i), targets are (j,!j). Agreement of the first
+bit is diagonal mass, agreement of the second is off-diagonal mass. -/
+theorem crossing_tradeoff (w : Bool → Bool → ℝ)
+    (hw : Transport (fun _ => 1/2) (fun _ => 1/2) w) :
+    (∑ i, w i i) + (∑ i, w i (!i)) = 1 := by
+  have h := hw.2.1 true
+  have g := hw.2.1 false
+  simp only [Fintype.sum_bool, Bool.not_true, Bool.not_false] at h g ⊢
+  linarith
+
+/-- Every point on the tradeoff segment is realized by a coupling. -/
+theorem crossing_attain (a : ℝ) (ha : 0 ≤ a) (hb : a ≤ 1) :
+    ∃ w : Bool → Bool → ℝ, Transport (fun _ => 1/2) (fun _ => 1/2) w ∧
+      (∑ i, w i i) = a ∧ (∑ i, w i (!i)) = 1 - a := by
+  let w := fun i j : Bool => if i = j then a / 2 else (1-a) / 2
+  have hw : Transport (fun _ => 1/2) (fun _ => 1/2) w := by
+    refine ⟨fun i j => ?_, fun i => ?_, fun j => ?_⟩
+    · unfold w; split <;> linarith
+    · cases i <;> simp [w, Fintype.sum_bool] <;> ring
+    · cases j <;> simp [w, Fintype.sum_bool] <;> ring
+  have h : (∑ i, w i i) = a := by simp [w, Fintype.sum_bool]; ring
+  exact ⟨w,hw,h,by linarith [crossing_tradeoff w hw]⟩
+
+/-- A three-letter experiment attains the amplification envelope at every
+prescribed one-observation distance, for every number of observations. -/
+theorem repeated_sharp (d : ℝ) (hd : 0 ≤ d) (hd' : d ≤ 1) :
+    ∃ p q : Option Bool → ℝ, (∀ x, 0 ≤ p x) ∧ (∀ x, 0 ≤ q x) ∧
+      (∑ x, p x) = 1 ∧ (∑ x, q x) = 1 ∧ variation (p - q) = d ∧
+      ∀ n : ℕ, variation (iidMass p n - iidMass q n) = 1 - (1 - d)^n := by
+  let p : Option Bool → ℝ := fun x => match x with
+    | none => 1 - d
+    | some true => d
+    | some false => 0
+  let q : Option Bool → ℝ := fun x => match x with
+    | none => 1 - d
+    | some true => 0
+    | some false => d
+  have hp (x) : 0 ≤ p x := by rcases x with _ | (_|_) <;> simp [p, hd, hd']
+  have hq (x) : 0 ≤ q x := by rcases x with _ | (_|_) <;> simp [q, hd, hd']
+  have hP : ∑ x, p x = 1 := by simp [Fintype.sum_option, Fintype.sum_bool, p]
+  have hQ : ∑ x, q x = 1 := by simp [Fintype.sum_option, Fintype.sum_bool, q]
+  have hv : variation (p - q) = d := by
+    rw [overlap_tv p q hP hQ]
+    simp [Fintype.sum_option, Fintype.sum_bool, p, q, min_eq_left hd, min_eq_right hd]
+  refine ⟨p,q,hp,hq,hP,hQ,hv,fun n => ?_⟩
+  rw [← hv]
+  apply le_antisymm (repeated_tv p q hp hq hP hQ n)
+  by_cases hn : 2 ≤ n
+  · by_contra! he
+    obtain ⟨⟨x,hx,h⟩,_⟩ := (repeated_strict_iff p q hp hq hP hQ n hn).mp he
+    rcases x with _ | (_|_) <;> simp [p,q] at hx h <;> linarith
+  · have hn' : n = 0 ∨ n = 1 := by omega
+    rcases hn' with rfl|rfl
+    · rw [iid_overlap p q hP hQ]
+      simp [iidMass]
+    · rw [iid_overlap p q hP hQ, overlap_tv p q hP hQ]
+      have he (v : Fin 1 → Option Bool) :
+          min (iidMass p 1 v) (iidMass q 1 v) = iidMass (fun x => min (p x) (q x)) 1 v := by
+        simp [iidMass]
+      simp_rw [he]
+      rw [iid_sum]
+      simp
 
 #print axioms laminar_transport
 #print axioms variation_report
@@ -1279,5 +1345,8 @@ theorem repeated_strict_iff (p q : X → ℝ) (hp : ∀ x, 0 ≤ p x) (hq : ∀ 
 #print axioms contraction_witness
 #print axioms repeated_tv
 #print axioms repeated_strict_iff
+#print axioms crossing_tradeoff
+#print axioms crossing_attain
+#print axioms repeated_sharp
 end
 end Equiv.Perm
