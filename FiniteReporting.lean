@@ -912,6 +912,81 @@ theorem rectangle_regrets {P Q : Finset (Finset X)} {C D : Finset X}
       change inside D w = _ at h2
       rw [h2, sub_sub_cancel]
 
+
+/-- Sharp common additive tolerance for simultaneously optimizing the two
+partitions under the rectangle witness laws. -/
+theorem rectangle_minimax {P Q : Finset (Finset X)} {C D : Finset X}
+    (hP : ∀ A ∈ P, ∀ B ∈ P, A ≠ B → Disjoint A B)
+    (hQ : ∀ A ∈ Q, ∀ B ∈ Q, A ≠ B → Disjoint A B)
+    (hC : C ∈ P) (hD : D ∈ Q) {a b c d : X} (hr : Rectangle C D a b c d) (ε : ℝ) :
+    (∃ w, Transport (twoPoint a d) (twoPoint b c) w ∧
+      regret P (twoPoint a d) (twoPoint b c) w ≤ ε ∧
+      regret Q (twoPoint a d) (twoPoint b c) w ≤ ε) ↔
+    multiplicity P d c * multiplicity Q d b /
+      (2 * (multiplicity P d c + multiplicity Q d b)) ≤ ε := by
+  have choices (R : Finset (Finset X)) (i j : X) :
+      multiplicity R i j = 1 ∨ multiplicity R i j = 2 := by
+    unfold multiplicity
+    split <;> simp
+  constructor
+  · rintro ⟨w,hw,hu,hv⟩
+    obtain ⟨t,_,_,e,f⟩ := (rectangle_regrets hP hQ hC hD hr _ _).mp ⟨w,hw,rfl,rfl⟩
+    rw [e] at hu
+    rw [f] at hv
+    rcases choices P d c with hp|hp <;> rcases choices Q d b with hq|hq
+    all_goals
+      rw [hp,hq]
+      rw [hp] at hu
+      rw [hq] at hv
+      linarith
+  · intro he
+    let u := multiplicity P d c * multiplicity Q d b /
+      (2 * (multiplicity P d c + multiplicity Q d b))
+    have h : ∃ w, Transport (twoPoint a d) (twoPoint b c) w ∧
+        regret P (twoPoint a d) (twoPoint b c) w = u ∧
+        regret Q (twoPoint a d) (twoPoint b c) w = u := by
+      apply (rectangle_regrets hP hQ hC hD hr u u).mpr
+      refine ⟨multiplicity P d c / (2 * (multiplicity P d c + multiplicity Q d b)), ?_⟩
+      unfold u
+      rcases choices P d c with hp|hp <;> rcases choices Q d b with hq|hq
+      all_goals
+        rw [hp,hq]
+        norm_num
+    obtain ⟨w,hw,hu,hv⟩ := h
+    exact ⟨w,hw,hu.le.trans he,hv.le.trans he⟩
+
+/-- Rigidity: even allowing a different coupling per pair of partitions,
+strictly sub-quarter regret on fair inputs forces universal exact agreement. -/
+theorem quarter_rigidity (F : Finset (Finset (Finset X)))
+    (hd : ∀ P ∈ F, ∀ A ∈ P, ∀ B ∈ P, A ≠ B → Disjoint A B) :
+    UniversalAgreement F ↔ ∀ P ∈ F, ∀ Q ∈ F, ∀ a b c d : X,
+      ∃ w, Transport (twoPoint a d) (twoPoint b c) w ∧
+        regret P (twoPoint a d) (twoPoint b c) w < 1/4 ∧
+        regret Q (twoPoint a d) (twoPoint b c) w < 1/4 := by
+  constructor
+  · intro h P hP Q hQ a b c d
+    obtain ⟨w,hw,h1,h2⟩ := (fair_pair_test F).mp h P hP Q hQ a b c d
+    unfold Saturates at h1 h2
+    refine ⟨w,hw,?_,?_⟩
+    · unfold regret inside
+      rw [sum_sub_distrib, h1, sub_self]
+      norm_num
+    · unfold regret inside
+      rw [sum_sub_distrib, h2, sub_self]
+      norm_num
+  · intro h
+    apply (universal_agreement_iff F).mpr
+    intro P hP Q hQ C hC D hD
+    by_contra hn
+    obtain ⟨a,b,c,d,hr⟩ := (incompatible_iff_rectangle C D).mp hn
+    obtain ⟨w,hw,hu,hv⟩ := h P hP Q hQ a b c d
+    obtain ⟨t,_,_,e,f⟩ := (rectangle_regrets (hd P hP) (hd Q hQ) hC hD hr _ _).mp
+      ⟨w,hw,rfl,rfl⟩
+    rw [e] at hu
+    rw [f] at hv
+    unfold multiplicity at hu hv
+    split_ifs at hu hv <;> linarith
+
 #print axioms laminar_transport
 #print axioms variation_report
 #print axioms lossless_iff
@@ -934,5 +1009,7 @@ theorem rectangle_regrets {P Q : Finset (Finset X)} {C D : Finset X}
 #print axioms rectangle_four
 #print axioms small_universal
 #print axioms rectangle_regrets
+#print axioms rectangle_minimax
+#print axioms quarter_rigidity
 end
 end FiniteReporting
