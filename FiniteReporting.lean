@@ -1,3 +1,5 @@
+import Mathlib.Analysis.LocallyConvex.Separation
+import Mathlib.Algebra.Group.Fin.Basic
 import Mathlib.Algebra.Order.BigOperators.GroupWithZero.Finset
 import Mathlib.Topology.Algebra.Ring.Real
 import Mathlib.Topology.Order.Compact
@@ -1011,5 +1013,140 @@ theorem quarter_rigidity (F : Finset (Finset (Finset X)))
 #print axioms rectangle_regrets
 #print axioms rectangle_minimax
 #print axioms quarter_rigidity
+end
+end FiniteReporting
+
+namespace FiniteReporting
+noncomputable section
+open scoped Classical
+variable {X Y I : Type*} [Fintype X] [Fintype Y] [Fintype I]
+
+def Law (p : X → ℝ) : Prop := (∀ x, 0 ≤ p x) ∧ ∑ x, p x = 1
+
+def fiber (f : X → Y) (z : Y) := univ.filter fun x => f x = z
+
+def marginal (f : X → Y) (p : X → ℝ) (z : Y) := ∑ x ∈ fiber f z, p x
+
+def attainable (f : X → Y) (p q : X → ℝ) :=
+  ∑ z, min (marginal f p z) (marginal f q z)
+
+def agreement (f : X → Y) (w : X → X → ℝ) :=
+  ∑ x, ∑ y, if f x = f y then w x y else 0
+
+def gap (f : X → Y) (p q : X → ℝ) (w : X → X → ℝ) :=
+  attainable f p q - agreement f w
+
+def Within (F : I → X → Y) (p q : X → ℝ) (ε : ℝ) : Prop :=
+  ∃ w, Transport p q w ∧ ∀ i, gap (F i) p q w ≤ ε
+
+def GlobalBound (F : I → X → Y) (ε : ℝ) : Prop :=
+  ∀ p q, Law p → Law q → Within F p q ε
+
+private theorem law_marginal (f : X → Y) {p : X → ℝ} (hp : Law p) : Law (marginal f p) := by
+  refine ⟨fun z => sum_nonneg fun x _ => hp.1 x, ?_⟩
+  unfold marginal fiber
+  simp_rw [sum_filter]
+  rw [sum_comm]
+  simpa using hp.2
+
+private theorem agreement_fibers (f : X → Y) (w : X → X → ℝ) :
+    agreement f w = ∑ z, inside (fiber f z) w := by
+  unfold agreement inside fiber
+  simp_rw [sum_filter]
+  conv => rhs; rw [sum_comm]
+  apply sum_congr rfl
+  intro x _
+  rw [sum_eq_single_of_mem (f x) (mem_univ _)]
+  · simp only [ite_true]
+    apply sum_congr rfl
+    intro y _
+    rw [eq_comm (a := f x) (b := f y)]
+  · intro z _ hz
+    simp [Ne.symm hz]
+
+private theorem product_transport {p q : X → ℝ} (hp : Law p) (hq : Law q) :
+    Transport p q (fun x y => p x * q y) := by
+  refine ⟨fun x y => mul_nonneg (hp.1 x) (hq.1 y), ?_, ?_⟩
+  · intro x; rw [← mul_sum, hq.2, mul_one]
+  · intro y; rw [← sum_mul, hp.2, one_mul]
+
+theorem report_optimum (f : X → Y) {p q : X → ℝ} (hp : Law p) (hq : Law q) :
+    (∃ w, Transport p q w ∧ gap f p q w = 0) ∧
+    ∀ w, Transport p q w → 0 ≤ gap f p q w ∧ gap f p q w ≤ 1 := by
+  constructor
+  · have lam : ∀ C ∈ univ.image (fiber f), ∀ D ∈ univ.image (fiber f),
+        C ⊆ D ∨ D ⊆ C ∨ Disjoint C D := by
+      intro C hc D hd
+      obtain ⟨a,_,rfl⟩ := mem_image.mp hc
+      obtain ⟨b,_,rfl⟩ := mem_image.mp hd
+      by_cases e : a = b
+      · subst b; exact Or.inl (Subset.refl _)
+      exact Or.inr (Or.inr (Finset.disjoint_left.mpr fun _ h k =>
+        e ((mem_filter.mp h).2.symm.trans (mem_filter.mp k).2)))
+    obtain ⟨w,hw,h⟩ := laminar_transport p q hp.1 hq.1 hp.2 hq.2 _ lam
+    refine ⟨w,hw,?_⟩
+    rw [gap, agreement_fibers, sub_eq_zero]
+    exact sum_congr rfl fun z _ => (h _ (mem_image_of_mem _ (mem_univ z))).symm
+  · intro w hw
+    have hu : attainable f p q ≤ 1 := by
+      calc
+        _ ≤ ∑ z, marginal f p z := sum_le_sum fun z _ => min_le_left _ _
+        _ = 1 := (law_marginal f hp).2
+    rw [gap, agreement_fibers]
+    refine ⟨sub_nonneg.mpr (sum_le_sum ?_), (sub_le_self _ ?_).trans hu⟩
+    · intro z _
+      unfold marginal inside
+      apply le_min
+      · apply sum_le_sum
+        intro i _
+        rw [← hw.2.1 i]
+        exact sum_le_sum_of_subset_of_nonneg (subset_univ _) (fun j _ _ => hw.1 i j)
+      · rw [sum_comm]
+        apply sum_le_sum
+        intro j _
+        rw [← hw.2.2 j]
+        exact sum_le_sum_of_subset_of_nonneg (subset_univ _) (fun i _ _ => hw.1 i j)
+    · exact sum_nonneg fun _ _ => sum_nonneg fun i _ => sum_nonneg fun j _ => hw.1 i j
+
+omit [Fintype I] in
+/-- A single independent coupling controls arbitrarily many reports. -/
+theorem alphabet_bound [Nonempty Y] (F : I → X → Y) :
+    GlobalBound F (1 - 1 / (Fintype.card Y : ℝ)) := by
+  intro p q hp hq
+  refine ⟨_,product_transport hp hq,fun i => ?_⟩
+  let a := marginal (F i) p
+  let b := marginal (F i) q
+  have ha := law_marginal (F i) hp
+  let r : ℝ := Fintype.card Y
+  have hr : 0 < r := by unfold r; exact_mod_cast (Fintype.card_pos (α := Y))
+  have hs (z : Y) : min (a z) (b z) - a z * b z ≤
+      (1 - 2 / r) * a z + (1 / r)^2 := by
+    have h0 : 0 ≤ a z := ha.1 z
+    have h1 : a z ≤ 1 := (single_le_sum (fun y _ => ha.1 y) (mem_univ z)).trans_eq ha.2
+    have h2 : 2 / r = 2 * (1 / r) := by ring
+    rw [h2]
+    rcases le_total (a z) (b z) with h|h
+    · rw [min_eq_left h]
+      nlinarith [sq_nonneg (a z - 1 / r), mul_nonneg h0 (sub_nonneg.mpr h)]
+    · rw [min_eq_right h]
+      nlinarith [sq_nonneg (a z - 1 / r), mul_nonneg (sub_nonneg.mpr h1) (sub_nonneg.mpr h)]
+  rw [gap, agreement_fibers]
+  have hprod (z : Y) : inside (fiber (F i) z) (fun x y => p x * q y) = a z * b z := by
+    unfold inside a b marginal
+    simp_rw [← mul_sum, ← sum_mul]
+  simp_rw [hprod]
+  unfold attainable
+  rw [← sum_sub_distrib]
+  refine (sum_le_sum (fun z _ => hs z)).trans ?_
+  rw [sum_add_distrib, ← mul_sum, sum_const, card_univ, nsmul_eq_mul]
+  have hsum : ∑ z, a z = 1 := ha.2
+  rw [hsum]
+  change (1 - 2 / r) * 1 + r * (1 / r)^2 ≤ 1 - 1 / r
+  apply le_of_eq
+  field_simp
+  ring
+
+#print axioms report_optimum
+#print axioms alphabet_bound
 end
 end FiniteReporting
