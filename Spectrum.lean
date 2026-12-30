@@ -1,3 +1,9 @@
+import Mathlib.Topology.Algebra.Ring.Real
+import Mathlib.Topology.Order.Compact
+import Mathlib.Topology.Instances.Real.Lemmas
+import Mathlib.Combinatorics.SimpleGraph.Coloring.Vertex
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.FunProp
 import Mathlib.GroupTheory.Perm.Cycle.Return
 import Mathlib.Logic.Equiv.Fintype
 import Mathlib.Logic.Equiv.Fin.Rotate
@@ -818,4 +824,168 @@ theorem skipped_covariance (x y : S) (hne : x ≠ y) :
 #print axioms skipped_product
 #print axioms skipped_mean
 #print axioms skipped_covariance
+end Equiv.Perm
+
+namespace Equiv.Perm
+noncomputable section
+open scoped Classical
+variable {X : Type*} [Fintype X]
+
+def Transport (p q : X → ℝ) (w : X → X → ℝ) : Prop :=
+  (∀ x y, 0 ≤ w x y) ∧ (∀ x, ∑ y, w x y = p x) ∧ (∀ y, ∑ x, w x y = q y)
+
+private def inside (D : Finset X) (w : X → X → ℝ) := ∑ x ∈ D, ∑ y ∈ D, w x y
+
+private theorem opt_transport (p q : X → ℝ) (hp : ∀ x, 0 ≤ p x) (hq : ∀ x, 0 ≤ q x)
+    (hP : ∑ x, p x = 1) (hQ : ∑ x, q x = 1) (H : Finset (Finset X)) :
+    ∃ w, Transport p q w ∧ ∀ z, Transport p q z →
+      (∑ D ∈ H, inside D z) ≤ ∑ D ∈ H, inside D w := by
+  let K := {w | Transport p q w}
+  have cl : IsClosed K := by
+    unfold K Transport
+    simp only [Set.setOf_and, Set.setOf_forall]
+    refine IsClosed.inter (isClosed_iInter fun x => isClosed_iInter fun y =>
+      isClosed_le continuous_const (by fun_prop)) ?_
+    exact IsClosed.inter (isClosed_iInter fun x => isClosed_eq (by fun_prop) continuous_const)
+      (isClosed_iInter fun y => isClosed_eq (by fun_prop) continuous_const)
+  have cp : IsCompact K := by
+    apply (isCompact_Icc (a := (0 : X → X → ℝ)) (b := fun x _ => p x)).of_isClosed_subset cl
+    intro w hw
+    refine ⟨hw.1, fun x y => ?_⟩
+    change w x y ≤ p x
+    rw [← hw.2.1 x]
+    exact single_le_sum (fun y _ => hw.1 x y) (mem_univ y)
+  have ne : K.Nonempty := by
+    refine ⟨fun x y => p x * q y, fun x y => mul_nonneg (hp x) (hq y), ?_, ?_⟩
+    · intro x; rw [← mul_sum, hQ, mul_one]
+    · intro y; rw [← sum_mul, hP, one_mul]
+  have co : Continuous (fun w => ∑ D ∈ H, inside D w) := by unfold inside; fun_prop
+  obtain ⟨w, hw, hm⟩ := cp.exists_isMaxOn ne co.continuousOn
+  exact ⟨w, hw, fun _ hz => hm hz⟩
+
+private def atom (x y : X) (r : ℝ) (i j : X) :=
+  if i = x then if j = y then r else 0 else 0
+
+omit [Fintype X] in
+private theorem atom_sum (x y : X) (r : ℝ) (D : Finset X) :
+    inside D (atom x y r) = if x ∈ D ∧ y ∈ D then r else 0 := by
+  unfold inside atom
+  by_cases h : x ∈ D
+  · rw [sum_eq_single_of_mem x h]
+    · simp [h]
+    · intro i _ hi; simp [hi]
+  · rw [sum_eq_zero (fun i hi => by
+      have e : i ≠ x := fun e => h (e ▸ hi)
+      simp [e])]
+    simp [h]
+
+private theorem no_exchange (p q : X → ℝ) (H : Finset (Finset X))
+    (lam : ∀ C ∈ H, ∀ D ∈ H, C ⊆ D ∨ D ⊆ C ∨ Disjoint C D)
+    (w : X → X → ℝ) (hw : Transport p q w)
+    (opt : ∀ z, Transport p q z → (∑ D ∈ H, inside D z) ≤ ∑ D ∈ H, inside D w)
+    (C : Finset X) (hC : C ∈ H) (x y u v : X)
+    (hx : x ∈ C) (hy : y ∉ C) (hu : u ∉ C) (hv : v ∈ C)
+    (hxy : 0 < w x y) (huv : 0 < w u v) : False := by
+  let r := min (w x y) (w u v)
+  have hr : 0 < r := lt_min hxy huv
+  have hxu : x ≠ u := fun e => hu (e ▸ hx)
+  let z := fun i j => w i j - atom x y r i j - atom u v r i j +
+    atom x v r i j + atom u y r i j
+  have hz : Transport p q z := by
+    refine ⟨?_, ?_, ?_⟩
+    · intro i j
+      have ha (a b : X) : 0 ≤ atom a b r i j := by
+        unfold atom; split_ifs <;> first | exact hr.le | exact le_rfl
+      apply add_nonneg _ (ha _ _)
+      apply add_nonneg _ (ha _ _)
+      by_cases h : i = x
+      · subst i
+        by_cases e : j = y
+        · subst j; simpa [atom, hxu, r] using (min_le_left (w x y) (w u v))
+        · simpa [atom, hxu, e] using hw.1 x j
+      · by_cases a : i = u
+        · subst i
+          by_cases e : j = v
+          · subst j; simpa [atom, h, r] using (min_le_right (w x y) (w u v))
+          · simpa [atom, h, e] using hw.1 u j
+        · simpa [atom, h, a] using hw.1 i j
+    · intro i
+      simp only [z, sum_add_distrib, sum_sub_distrib, hw.2.1]
+      have ha (a b : X) : ∑ j, atom a b r i j = if i = a then r else 0 := by
+        by_cases h : i = a <;> simp [atom, h]
+      simp only [ha]
+      ring
+    · intro j
+      simp only [z, sum_add_distrib, sum_sub_distrib, hw.2.2]
+      have ha (a b : X) : ∑ i, atom a b r i j = if j = b then r else 0 := by simp [atom]
+      simp only [ha]
+      ring
+  have gain (D : Finset X) : inside D z = inside D w -
+      (if x ∈ D ∧ y ∈ D then r else 0) - (if u ∈ D ∧ v ∈ D then r else 0) +
+      (if x ∈ D ∧ v ∈ D then r else 0) + (if u ∈ D ∧ y ∈ D then r else 0) := by
+    simp only [← atom_sum, inside, z, sum_add_distrib, sum_sub_distrib]
+  apply (not_lt_of_ge (opt z hz))
+  refine sum_lt_sum ?_ ⟨C, hC, ?_⟩
+  · intro D hD
+    rw [gain]
+    rcases lam C hC D hD with h | h | h
+    · simp only [h hx, h hv, true_and, and_true]
+      by_cases a : u ∈ D <;> by_cases b : y ∈ D <;> simp [a, b] <;> linarith
+    · have hy' : y ∉ D := fun e => hy (h e)
+      have hu' : u ∉ D := fun e => hu (h e)
+      simp [hy', hu']
+      split <;> linarith
+    · have hx' := Finset.disjoint_left.mp h hx
+      have hv' := Finset.disjoint_left.mp h hv
+      simp [hx', hv']
+      split <;> linarith
+  · rw [gain]
+    simp [hx, hy, hu, hv, hr]
+
+
+/-- A common coupling saturates the sharp overlap bound on every laminar cell. -/
+theorem laminar_transport (p q : X → ℝ) (hp : ∀ x, 0 ≤ p x) (hq : ∀ x, 0 ≤ q x)
+    (hP : ∑ x, p x = 1) (hQ : ∑ x, q x = 1) (H : Finset (Finset X))
+    (lam : ∀ C ∈ H, ∀ D ∈ H, C ⊆ D ∨ D ⊆ C ∨ Disjoint C D) :
+    ∃ w, Transport p q w ∧ ∀ C ∈ H, (∑ x ∈ C, ∑ y ∈ C, w x y) =
+      min (∑ x ∈ C, p x) (∑ y ∈ C, q y) := by
+  obtain ⟨w, hw, opt⟩ := opt_transport p q hp hq hP hQ H
+  refine ⟨w, hw, fun C hC => ?_⟩
+  have leP : inside C w ≤ ∑ x ∈ C, p x := by
+    apply sum_le_sum
+    intro x _
+    rw [← hw.2.1 x]
+    exact sum_le_sum_of_subset_of_nonneg (subset_univ _) (fun y _ _ => hw.1 x y)
+  have leQ : inside C w ≤ ∑ y ∈ C, q y := by
+    unfold inside
+    rw [sum_comm]
+    apply sum_le_sum
+    intro y _
+    rw [← hw.2.2 y]
+    exact sum_le_sum_of_subset_of_nonneg (subset_univ _) (fun x _ _ => hw.1 x y)
+  change inside C w = _
+  apply le_antisymm (le_min leP leQ)
+  by_contra! hl
+  have out : ∃ x ∈ C, ∃ y ∉ C, 0 < w x y := by
+    by_contra! h
+    apply (not_le_of_gt (lt_min_iff.mp hl).1)
+    apply sum_le_sum
+    intro x hx
+    rw [← hw.2.1 x]
+    exact le_of_eq (sum_subset (subset_univ C)
+      (fun y _ hy => le_antisymm (h x hx y hy) (hw.1 x y))).symm
+  obtain ⟨x,hx,y,hy,hxy⟩ := out
+  apply (not_le_of_gt (lt_min_iff.mp hl).2)
+  unfold inside
+  conv => rhs; rw [sum_comm]
+  apply sum_le_sum
+  intro v hv
+  rw [← hw.2.2 v]
+  refine le_of_eq (sum_subset (subset_univ C) ?_).symm
+  intro u _ hu
+  exact le_antisymm (le_of_not_gt (no_exchange p q H lam w hw opt C hC x y u v hx hy hu hv hxy))
+    (hw.1 u v)
+
+#print axioms laminar_transport
+end
 end Equiv.Perm
