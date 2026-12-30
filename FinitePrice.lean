@@ -1549,9 +1549,17 @@ theorem Latin.cell {F : I → X → Y} (h : Latin F) (i : I) (x : X) :
   rw [ha,left]
   simp [hd]
 
+def changed {U V : Type*} [DecidableEq U] [DecidableEq V] (f : X → U) (g : X → V) (x : X) :=
+  univ.filter fun y => ¬ (f y = f x ↔ g y = g x)
+
+omit [Fintype I] [Fintype Y] in
+private theorem mem_changed {U V : Type*} [DecidableEq U] [DecidableEq V]
+    (f : X → U) (g : X → V) (x y : X) :
+    y ∈ changed f g x ↔ ¬ (f y = f x ↔ g y = g x) := by simp [changed]
+
 /-- Ordered incidences. Each changed unordered edge contributes twice. -/
 def rowCost {U V : Type*} [DecidableEq U] [DecidableEq V] (f : X → U) (g : X → V) : ℕ :=
-  ∑ x, (univ.filter fun y => ¬ (f y = f x ↔ g y = g x)).card
+  ∑ x, (changed f g x).card
 
 def edits {U V : Type*} [DecidableEq U] [DecidableEq V] (F : I → X → U) (G : I → X → V) :=
   (∑ i, rowCost (F i) (G i)) / 2
@@ -1563,9 +1571,9 @@ theorem constant_cost {F : I → X → Y} (h : Latin F) (i : I) (c : Y) :
     rowCost (fun _ : X => c) (F i) = Fintype.card X * (Fintype.card X - 2) := by
   classical
   have aux (x : X) :
-      (univ.filter fun y => ¬ (c = c ↔ F i y = F i x)) = univ \ fiber (F i) (F i x) := by
+      changed (fun _ => c) (F i) x = univ \ fiber (F i) (F i x) := by
     ext y
-    simp [fiber]
+    simp [mem_changed,fiber]
   unfold rowCost
   simp_rw [aux,card_sdiff_of_subset (subset_univ _),h.cell]
   simp
@@ -1639,7 +1647,7 @@ theorem damaged_distance (m : ℕ) [NeZero m] :
     rw [sum_eq_single_of_mem (Fin.last m) (mem_univ _),last _ hc]
     · omega
     · intro i _ hi
-      simp [rowCost,damaged,hi]
+      simp [rowCost,changed,damaged,hi]
 
 
 /-! ### Finite exact stability profile -/
@@ -1707,10 +1715,10 @@ theorem edits_zero (F G : I → X → Y) :
     by_contra he
     classical
     have hxy : x ≠ y := by rintro rfl; simp at he
-    let f := fun a => (univ.filter fun b => ¬ (F i b = F i a ↔ G i b = G i a)).card
-    have hx : 0 < f x := card_pos.mpr ⟨y,mem_filter.mpr ⟨mem_univ _,he⟩⟩
-    have hy : 0 < f y := card_pos.mpr ⟨x,mem_filter.mpr ⟨mem_univ _,by
-      rw [eq_comm (F i x),eq_comm (G i x)]; exact he⟩⟩
+    let f := fun a => (changed (F i) (G i) a).card
+    have hx : 0 < f x := card_pos.mpr ⟨y,(mem_changed _ _ _ _).mpr he⟩
+    have hy : 0 < f y := card_pos.mpr ⟨x,(mem_changed _ _ _ _).mpr
+      (fun e => he (eq_comm.trans (e.trans eq_comm)))⟩
     have hs : f x + f y ≤ rowCost (F i) (G i) := by
       have ht := sum_le_sum_of_subset_of_nonneg (f := f) (subset_univ ({x,y} : Finset X))
         (fun _ _ _ => Nat.zero_le _)
@@ -1720,7 +1728,7 @@ theorem edits_zero (F G : I → X → Y) :
     unfold edits at h
     omega
   · intro h
-    simp [edits,rowCost,h]
+    simp [edits,rowCost,changed,h]
 
 /-- The highest price below the ceiling, with zero as fallback. -/
 noncomputable def runnerUp (H : I → X → Y) : ℚ :=
@@ -1734,7 +1742,7 @@ theorem zero_radius [Nontrivial I] (H : I → X → Y) (hH : Latin H)
       price F < price H).image price) := max'_mem _ _
   have hn : (1 : ℝ) < Fintype.card I := by
     exact_mod_cast (Fintype.one_lt_card_iff_nontrivial.mpr (inferInstance : Nontrivial I))
-  have he := (latin_iff H hs).mp hH
+  have he := (latin_iff H hs).mpr hH
   have hp : 0 < price H := by
     have hr : (0 : ℝ) < price H := by
       rw [he]
@@ -1780,6 +1788,89 @@ theorem zero_radius [Nontrivial I] (H : I → X → Y) (hH : Latin H)
     have hl := (equivalent H F hH hs).mp (mem_filter.mpr ⟨mem_univ _,eq⟩)
     exact Nat.eq_zero_of_le_zero ((hg F hl).trans_eq ((edits_zero F F).mpr fun _ _ _ => Iff.rfl))
 
+
+/-! ### Obstruction even when every row already is a perfect matching -/
+
+section Partner
+open scoped Classical
+omit [DecidableEq I] [Fintype I] [Fintype Y]
+
+omit [DecidableEq Y] in
+private theorem two_cell {f : X → Y} (x : X) (hc : (fiber f (f x)).card = 2) :
+    ∃ y, x ≠ y ∧ ∀ z, f z = f x ↔ z = x ∨ z = y := by
+  obtain ⟨a,b,hne,he⟩ := card_eq_two.mp hc
+  have hx : x ∈ fiber f (f x) := by simp [fiber]
+  rw [he,mem_insert,mem_singleton] at hx
+  have eq (z) : f z = f x ↔ z = a ∨ z = b := by
+    have hs : z ∈ fiber f (f x) ↔ z = a ∨ z = b := by rw [he,mem_insert,mem_singleton]
+    simpa [fiber] using hs
+  rcases hx with rfl|rfl
+  · exact ⟨b,hne,eq⟩
+  · exact ⟨a,hne.symm,fun z => (eq z).trans or_comm⟩
+
+omit [DecidableEq X] [DecidableEq Y] [Fintype X] in
+theorem Latin.unique {G : I → X → Y} (h : Latin G) (i j : I) {x y : X}
+    (ne : x ≠ y) (hi : G i y = G i x) (hj : G j y = G j x) : i = j := by
+  obtain ⟨u,v,s,_,_,_,cover,row,col,hit⟩ := h
+  rcases cover x with ⟨a,rfl⟩|⟨a,rfl⟩ <;> rcases cover y with ⟨b,rfl⟩|⟨b,rfl⟩
+  · have he := (hit i b (s i a)).mp (hi.trans ((hit i a _).mpr rfl))
+    exact (ne (congrArg u ((row i).1 he).symm)).elim
+  · exact (col a).1 (((hit i a b).mp hi.symm).trans ((hit j a b).mp hj.symm).symm)
+  · exact (col b).1 (((hit i b a).mp hi).trans ((hit j b a).mp hj).symm)
+  · obtain ⟨c,hc⟩ := (row i).2 b
+    have he := (hit i c a).mp (((hit i c b).mpr hc).trans hi)
+    exact (ne (congrArg v (he.symm.trans hc))).elim
+
+private theorem mismatch (f g : X → Y) (x : X)
+    (hf : (fiber f (f x)).card = 2) (hg : (fiber g (g x)).card = 2) :
+    (changed f g x).card =
+      if ∀ y, f y = f x ↔ g y = g x then 0 else 2 := by
+  obtain ⟨a,ha,ea⟩ := two_cell x hf
+  obtain ⟨b,hb,eb⟩ := two_cell x hg
+  split
+  next he => simp [changed,he]
+  next he =>
+    have hn : a ≠ b := by
+      rintro rfl
+      exact he fun y => (ea y).trans (eb y).symm
+    have hs : (changed f g x) = {a,b} := by
+      ext y
+      simp only [mem_changed,mem_insert,mem_singleton,ea,eb]
+      by_cases e : y = x
+      · subst y; simp [ha,hb]
+      by_cases e' : y = a
+      · subst y; simp [ha.symm,hn]
+      simp [e,e']
+    rw [hs]
+    simp [hn]
+
+theorem repeated_row {G : I → X → Y} (h : Latin G) (i j : I) (hne : i ≠ j)
+    (f : X → Y) (hf : ∀ x, (fiber f (f x)).card = 2) :
+    2 * Fintype.card X ≤ rowCost f (G i) + rowCost f (G j) := by
+  unfold rowCost
+  rw [← sum_add_distrib,show 2 * Fintype.card X = ∑ _ : X, (2 : ℕ) by simp [mul_comm]]
+  apply sum_le_sum
+  intro x _
+  rw [mismatch _ _ _ (hf x) (h.cell i x),mismatch _ _ _ (hf x) (h.cell j x)]
+  split_ifs with hi hj
+  · obtain ⟨y,hy,ey⟩ := two_cell x (hf x)
+    have e := (ey y).mpr (Or.inr rfl)
+    exact (hne (h.unique i j hy ((hi y).mp e) ((hj y).mp e))).elim
+  all_goals omega
+
+theorem matching_upper (f g : X → Y) (hf : ∀ x, (fiber f (f x)).card = 2)
+    (hg : ∀ x, (fiber g (g x)).card = 2) :
+    rowCost f g ≤ Fintype.card X * 2 := by
+  calc
+    _ ≤ ∑ _ : X, 2 := by
+      apply sum_le_sum
+      intro x _
+      rw [mismatch _ _ _ (hf x) (hg x)]
+      split <;> norm_num
+    _ = _ := by simp
+
+end Partner
+
 #print axioms Latin.cell
 #print axioms constant_cost
 #print axioms damaged_price
@@ -1788,6 +1879,9 @@ theorem zero_radius [Nontrivial I] (H : I → X → Y) (hH : Latin H)
 #print axioms profile_exact
 #print axioms edits_zero
 #print axioms zero_radius
+#print axioms Latin.unique
+#print axioms repeated_row
+#print axioms matching_upper
 #print axioms Trade.latin
 #print axioms Latin.trade
 #print axioms latin_iff
