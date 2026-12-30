@@ -1,3 +1,4 @@
+import Mathlib.Algebra.Order.BigOperators.GroupWithZero.Finset
 import Mathlib.Topology.Algebra.Ring.Real
 import Mathlib.Topology.Order.Compact
 import Mathlib.Topology.Instances.Real.Lemmas
@@ -930,7 +931,8 @@ private theorem no_exchange (p q : X → ℝ) (H : Finset (Finset X))
     rw [gain]
     rcases lam C hC D hD with h | h | h
     · simp only [h hx, h hv, true_and, and_true]
-      by_cases a : u ∈ D <;> by_cases b : y ∈ D <;> simp [a, b] <;> linarith
+      by_cases a : u ∈ D <;> by_cases b : y ∈ D <;> simp [a, b]
+      linarith
     · have hy' : y ∉ D := fun e => hy (h e)
       have hu' : u ∉ D := fun e => hu (h e)
       simp [hy', hu']
@@ -1116,9 +1118,166 @@ theorem lossless_alphabet (d : I → X → ℝ) (n : ℕ) :
     have hcz : c z = y := by by_contra e; simp [K, e] at h2
     exact c.valid hx (hcx.trans hcz.symm)
 
+
+/-- With positive combined mass w and posterior r, the Bayes contrast for
+threshold t is w * (r - t). Null states may be discarded first. -/
+theorem posterior_alphabet (w r : X → ℝ) (hw : ∀ x, 0 < w x)
+    (hr : ∀ x, r x ∈ Set.Icc (0 : ℝ) 1) (n : ℕ) :
+    (∃ K : X → Fin n → ℝ, Channel K ∧
+      ∀ t : Set.Icc (0 : ℝ) 1, variation (reported K (fun x => w x * (r x - t.val))) =
+        variation (fun x => w x * (r x - t.val))) ↔ (univ.image r).card ≤ n := by
+  let d := fun (t : Set.Icc (0 : ℝ) 1) (x : X) => w x * (r x - t.val)
+  have edge (x y : X) (h : r x < r y) : (conflict d).Adj x y := by
+    let t : Set.Icc (0 : ℝ) 1 :=
+      ⟨(r x + r y) / 2, by constructor <;> linarith [(hr x).1, (hr y).2]⟩
+    refine ⟨t, mul_neg_of_neg_of_pos (mul_neg_of_pos_of_neg (hw x) ?_) (mul_pos (hw y) ?_)⟩
+    · change r x - (r x + r y) / 2 < 0; linarith
+    · change 0 < r y - (r x + r y) / 2; linarith
+  let T := univ.image r
+  rw [lossless_alphabet d n, SimpleGraph.chromaticNumber_le_iff_colorable]
+  constructor
+  · rintro ⟨c⟩
+    have rep (z : T) : ∃ x, r x = z.val := by
+      obtain ⟨x,_,hx⟩ := mem_image.mp z.property
+      exact ⟨x,hx⟩
+    choose f hf using rep
+    have inj : Function.Injective (fun z : T => c (f z)) := by
+      intro a b e
+      apply Subtype.ext
+      rw [← hf a, ← hf b]
+      rcases lt_trichotomy (r (f a)) (r (f b)) with h|h|h
+      · exact (c.valid (edge _ _ h) e).elim
+      · exact h
+      · exact (c.valid (edge _ _ h) e.symm).elim
+    simpa only [Fintype.card_coe, Fintype.card_fin] using Fintype.card_le_of_injective _ inj
+  · intro hn
+    have hc : Fintype.card T ≤ Fintype.card (Fin n) := by
+      rw [Fintype.card_coe, Fintype.card_fin]; exact hn
+    obtain ⟨e⟩ := Function.Embedding.nonempty_of_card_le hc
+    let c := fun x => e (⟨r x, mem_image_of_mem r (mem_univ x)⟩ : T)
+    refine ⟨SimpleGraph.Coloring.mk c ?_⟩
+    rintro x y ⟨t,ht⟩ he
+    have h : r x = r y := congrArg Subtype.val (e.injective he)
+    unfold d at ht
+    rw [h, mul_mul_mul_comm] at ht
+    exact (mul_nonneg (mul_pos (hw x) (hw y)).le (mul_self_nonneg _)).not_gt ht
+
+/-- A pair controls the coarsened coefficient iff its original variation
+minus its own cancellation dominates every adjusted pair. -/
+theorem contraction_witness {J : Type*} [Fintype J] [Nonempty J]
+    (K : X → Y → ℝ) (hK : Channel K) (P : J → X → ℝ) :
+    ∃ a b : J, (∀ i j, variation (reported K (P i - P j)) ≤
+      variation (reported K (P a - P b))) ∧
+      ∀ i j, variation (reported K (P i - P j)) = variation (reported K (P a - P b)) ↔
+        variation (P i - P j) - ∑ y, cancelMass K (P i - P j) y =
+          variation (P a - P b) - ∑ y, cancelMass K (P a - P b) y := by
+  obtain ⟨⟨a,b⟩,_,h⟩ := exists_max_image (univ : Finset (J × J))
+    (fun z => variation (reported K (P z.1 - P z.2))) univ_nonempty
+  refine ⟨a,b,fun i j => h (i,j) (mem_univ _), fun i j => ?_⟩
+  rw [variation_report K hK, variation_report K hK]
+
+
+
+def iidMass (p : X → ℝ) (n : ℕ) (v : Fin n → X) := ∏ i, p (v i)
+
+private theorem iid_sum (p : X → ℝ) (n : ℕ) :
+    ∑ v, iidMass p n v = (∑ x, p x)^n := by
+  simpa only [prod_const, card_univ, Fintype.card_fin, iidMass] using
+    (Fintype.prod_sum (fun (_ : Fin n) (x : X) => p x)).symm
+
+private theorem overlap_tv (p q : X → ℝ) (hP : ∑ x, p x = 1) (hQ : ∑ x, q x = 1) :
+    variation (p - q) = 1 - ∑ x, min (p x) (q x) := by
+  have h (x : X) : |(p - q) x| = p x + q x - 2 * min (p x) (q x) := by
+    rw [Pi.sub_apply]
+    rcases le_total (p x) (q x) with e|e
+    · rw [abs_of_nonpos (sub_nonpos.mpr e), min_eq_left e]; ring
+    · rw [abs_of_nonneg (sub_nonneg.mpr e), min_eq_right e]; ring
+  unfold variation
+  simp_rw [h]
+  rw [sum_sub_distrib, sum_add_distrib, ← mul_sum, hP, hQ]
+  ring
+
+private theorem iid_overlap (p q : X → ℝ) (hP : ∑ x, p x = 1) (hQ : ∑ x, q x = 1) (n : ℕ) :
+    variation (iidMass p n - iidMass q n) =
+      1 - ∑ v, min (iidMass p n v) (iidMass q n v) :=
+  overlap_tv _ _ (by rw [iid_sum, hP, one_pow]) (by rw [iid_sum, hQ, one_pow])
+
+omit [Fintype X] in
+private theorem word_le (p q : X → ℝ) (hp : ∀ x, 0 ≤ p x) (hq : ∀ x, 0 ≤ q x)
+    (n : ℕ) (v : Fin n → X) :
+    iidMass (fun x => min (p x) (q x)) n v ≤ min (iidMass p n v) (iidMass q n v) :=
+  le_min (prod_le_prod₀ (fun i _ => le_min (hp _) (hq _)) (fun i _ => min_le_left _ _))
+    (prod_le_prod₀ (fun i _ => le_min (hp _) (hq _)) (fun i _ => min_le_right _ _))
+
+theorem repeated_tv (p q : X → ℝ) (hp : ∀ x, 0 ≤ p x) (hq : ∀ x, 0 ≤ q x)
+    (hP : ∑ x, p x = 1) (hQ : ∑ x, q x = 1) (n : ℕ) :
+    variation (iidMass p n - iidMass q n) ≤ 1 - (1 - variation (p - q))^n := by
+  rw [iid_overlap p q hP hQ, overlap_tv p q hP hQ, sub_sub_cancel, ← iid_sum]
+  exact sub_le_sub_left (sum_le_sum fun v _ => word_le p q hp hq n v) _
+
+/-- Strictness is exactly a reversal of the likelihood ordering on the
+common positive support. One-sided overlap still gives equality. -/
+theorem repeated_strict_iff (p q : X → ℝ) (hp : ∀ x, 0 ≤ p x) (hq : ∀ x, 0 ≤ q x)
+    (hP : ∑ x, p x = 1) (hQ : ∑ x, q x = 1) (n : ℕ) (hn : 2 ≤ n) :
+    variation (iidMass p n - iidMass q n) < 1 - (1 - variation (p - q))^n ↔
+      (∃ x, 0 < p x ∧ p x < q x) ∧ (∃ y, 0 < q y ∧ q y < p y) := by
+  rw [iid_overlap p q hP hQ, overlap_tv p q hP hQ, sub_sub_cancel, ← iid_sum,
+    sub_lt_sub_iff_left]
+  let m := fun x => min (p x) (q x)
+  constructor
+  · intro h
+    have hh : ∃ v, iidMass m n v < min (iidMass p n v) (iidMass q n v) := by
+      by_contra! he
+      exact h.not_ge (sum_le_sum fun v _ => he v)
+    obtain ⟨v,hv⟩ := hh
+    have hm (i : Fin n) : 0 < m (v i) := by
+      by_contra! he
+      have hz := le_antisymm he (le_min (hp (v i)) (hq (v i)))
+      rcases le_total (p (v i)) (q (v i)) with h1|h1
+      · have h0 : p (v i) = 0 := (min_eq_left h1).symm.trans hz
+        have h2 := (lt_min_iff.mp hv).1
+        unfold iidMass at h2
+        rw [prod_eq_zero (mem_univ i) hz, prod_eq_zero (mem_univ i) h0] at h2
+        exact (lt_irrefl _ h2)
+      · have h0 : q (v i) = 0 := (min_eq_right h1).symm.trans hz
+        have h2 := (lt_min_iff.mp hv).2
+        unfold iidMass at h2
+        rw [prod_eq_zero (mem_univ i) hz, prod_eq_zero (mem_univ i) h0] at h2
+        exact (lt_irrefl _ h2)
+    constructor
+    · by_contra! he
+      apply (lt_min_iff.mp hv).2.not_ge
+      exact prod_le_prod₀ (fun i _ => hq _) fun i _ =>
+        le_min (he _ (lt_min_iff.mp (hm i)).1) le_rfl
+    · by_contra! he
+      apply (lt_min_iff.mp hv).1.not_ge
+      exact prod_le_prod₀ (fun i _ => hp _) fun i _ =>
+        le_min le_rfl (he _ (lt_min_iff.mp (hm i)).2)
+  · rintro ⟨⟨x,hx,hxy⟩, y,hy,hyx⟩
+    let i : Fin n := ⟨0, by omega⟩
+    let j : Fin n := ⟨1, by omega⟩
+    let v := fun a : Fin n => if a = i then x else y
+    have vx : v i = x := by simp [v]
+    have vy : v j = y := ite_eq_right (show j ≠ i by simp [j,i])
+    have hm (a : Fin n) : 0 < m (v a) := by
+      unfold m v
+      split
+      · exact lt_min hx (hx.trans hxy)
+      · exact lt_min (hy.trans hyx) hy
+    refine sum_lt_sum (fun u _ => word_le p q hp hq n u) ⟨v,mem_univ _,lt_min ?_ ?_⟩
+    · refine prod_lt_prod₀ (fun a _ => hm a) (fun a _ => min_le_left _ _) ⟨j,mem_univ _,?_⟩
+      rw [vy, min_eq_right hyx.le]; exact hyx
+    · refine prod_lt_prod₀ (fun a _ => hm a) (fun a _ => min_le_right _ _) ⟨i,mem_univ _,?_⟩
+      rw [vx, min_eq_left hxy.le]; exact hxy
+
+
 #print axioms laminar_transport
 #print axioms variation_report
 #print axioms lossless_iff
 #print axioms lossless_alphabet
+#print axioms posterior_alphabet
+#print axioms contraction_witness
+#print axioms repeated_tv
+#print axioms repeated_strict_iff
 end
 end Equiv.Perm
