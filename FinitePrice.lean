@@ -992,6 +992,159 @@ theorem cyclic_extremal (n : ℕ) [NeZero n] :
     change y = j + z at hj
     exact add_right_cancel (hi.symm.trans hj)
 
+
+/-! ### Minimum extremizers as Latin squares -/
+
+section Latin
+open scoped Classical
+omit [DecidableEq X] [DecidableEq I] [DecidableEq Y]
+
+/-- Rows are reports, columns are left states, entries are right states.
+The last equivalence specifies the actual matching cells, allowing unused labels. -/
+def Latin (F : I → X → Y) : Prop :=
+  ∃ (u v : I → X) (s : I → I → I),
+    Function.Injective u ∧ Function.Injective v ∧ (∀ a b, u a ≠ v b) ∧
+    (∀ x, (∃ a, u a = x) ∨ ∃ b, v b = x) ∧
+    (∀ i, Function.Bijective (s i)) ∧ (∀ a, Function.Bijective fun i => s i a) ∧
+    ∀ i a b, F i (u a) = F i (v b) ↔ s i a = b
+
+omit [Fintype Y] in
+private theorem enumerate_side [Nontrivial I] {F : I → X → Y} {p q : X → ℝ}
+    (h : Trade F p q) (hs : Fintype.card X = 2 * Fintype.card I) :
+    ∃ u : I → X, Function.Injective u ∧ ∀ x, (∃ a, u a = x) ↔ 0 < p x := by
+  let A := univ.filter fun x => 0 < p x
+  have eq (x) : (Fintype.card I : ℝ) * p x = if 0 < p x then 1 else 0 := by
+    rcases (h.1.1 x).eq_or_lt with hx|hx
+    · simp [← hx]
+    rw [ite_eq_left hx]
+    have hz : q x = 0 := by
+      rcases (h.2.1.1 x).eq_or_lt with hy|hy
+      · exact hy.symm
+      obtain ⟨i,j,hij⟩ := exists_pair_ne I
+      exact (hij (h.2.2.2 x x hx hy i j rfl rfl)).elim
+    simpa [hz] using h.tight hs x
+  have hc : Fintype.card I = Fintype.card ↥A := by
+    have he := congrArg (fun f : X → ℝ => ∑ x, f x) (funext eq)
+    dsimp only at he
+    rw [← mul_sum,h.1.2,mul_one,← sum_filter,sum_const,nsmul_eq_mul,mul_one] at he
+    rw [Fintype.card_coe]
+    exact_mod_cast he
+  let e := Fintype.equivOfCardEq hc
+  refine ⟨fun i => (e i).val,Subtype.val_injective.comp e.injective,?_⟩
+  intro x
+  constructor
+  · rintro ⟨i,rfl⟩
+    exact (mem_filter.mp (e i).property).2
+  · intro hx
+    obtain ⟨i,hi⟩ := e.surjective ⟨x,mem_filter.mpr ⟨mem_univ _,hx⟩⟩
+    exact ⟨i,congrArg Subtype.val hi⟩
+
+omit [Fintype Y] [Fintype I] in
+private theorem partner {F : I → X → Y} {p q : X → ℝ} (h : Trade F p q)
+    (x : X) (hx : 0 < p x) (i : I) : ∃ y, 0 < q y ∧ F i x = F i y := by
+  have he : p x ≤ marginal (F i) p (F i x) :=
+    single_le_sum (fun j _ => h.1.1 j) (show x ∈ fiber (F i) (F i x) by simp [fiber])
+  rw [h.2.2.1 i] at he
+  by_contra! hn
+  apply (hx.trans_le he).not_ge
+  apply sum_nonpos
+  intro y hy
+  exact le_of_not_gt fun hq => hn y hq (mem_filter.mp hy).2.symm
+
+omit [Fintype Y] in
+theorem Trade.latin [Nontrivial I] {F : I → X → Y} {p q : X → ℝ}
+    (h : Trade F p q) (hs : Fintype.card X = 2 * Fintype.card I) : Latin F := by
+  obtain ⟨u,hu,eu⟩ := enumerate_side h hs
+  obtain ⟨v,hv,ev⟩ := enumerate_side h.symm hs
+  have pu (a) := (eu _).mp ⟨a,rfl⟩
+  have qv (b) := (ev _).mp ⟨b,rfl⟩
+  have ex (i a : I) : ∃ b, F i (u a) = F i (v b) := by
+    obtain ⟨y,hy,he⟩ := partner h _ (pu a) i
+    obtain ⟨b,rfl⟩ := (ev y).mpr hy
+    exact ⟨b,he⟩
+  let s := fun i a => (ex i a).choose
+  have hit (i a) : F i (u a) = F i (v (s i a)) := (ex i a).choose_spec
+  have col (a) : Function.Bijective fun i => s i a := by
+    apply Finite.injective_iff_bijective.mp
+    intro i j he
+    change s i a = s j a at he
+    exact h.2.2.2 _ _ (pu a) (qv (s j a)) i j (he ▸ hit i a) (hit j a)
+  have iffhit (i a b) : F i (u a) = F i (v b) ↔ s i a = b := by
+    refine ⟨fun hab => ?_,fun e => e ▸ hit i a⟩
+    obtain ⟨j,hj⟩ := (col a).2 b
+    change s j a = b at hj
+    have e := h.2.2.2 _ _ (pu a) (qv b) i j hab (hj ▸ hit j a)
+    exact e.symm ▸ hj
+  refine ⟨u,v,s,hu,hv,?_,?_,?_,col,iffhit⟩
+  · intro a b e
+    obtain ⟨i,j,hij⟩ := exists_pair_ne I
+    exact hij (h.2.2.2 _ _ (pu a) (qv b) i j (congrArg _ e) (congrArg _ e))
+  · intro x
+    rw [eu,ev]
+    by_contra! hn
+    have h0 := h.tight hs x
+    rw [le_antisymm hn.1 (h.1.1 x),le_antisymm hn.2 (h.2.1.1 x)] at h0
+    norm_num at h0
+  · intro i
+    apply Finite.surjective_iff_bijective.mp
+    intro b
+    obtain ⟨x,hx,he⟩ := partner h.symm _ (qv b) i
+    obtain ⟨a,rfl⟩ := (eu x).mpr hx
+    exact ⟨a,(iffhit i a b).mp he.symm⟩
+
+omit [Fintype Y] in
+private theorem spread_law [Nonempty I] (u : I → X) : Law (spread u) := by
+  constructor
+  · intro x
+    apply sum_nonneg
+    intro y _
+    split <;> positivity
+  · unfold spread
+    rw [sum_comm]
+    have hn : (Fintype.card I : ℝ) ≠ 0 := by exact_mod_cast (Fintype.card_pos (α := I)).ne'
+    simp [hn]
+
+omit [Fintype Y] in
+theorem Latin.trade [Nonempty I] {F : I → X → Y} (h : Latin F) :
+    ∃ p q, Trade F p q := by
+  obtain ⟨u,v,s,_,_,_,_,row,col,hit⟩ := h
+  refine ⟨spread u,spread v,spread_law u,spread_law v,?_,?_⟩
+  · intro i
+    ext z
+    unfold marginal spread
+    rw [sum_comm]
+    conv => rhs; rw [sum_comm]
+    apply Fintype.sum_equiv (Equiv.ofBijective (s i) (row i))
+    intro a
+    have e := (hit i a (s i a)).mpr rfl
+    simp [fiber,Equiv.ofBijective_apply,e]
+  · have supp (g : I → X) (x) (hx : 0 < spread g x) : ∃ a, g a = x := by
+      by_contra! hn
+      simp [spread,hn] at hx
+    intro x y hx hy i j hi hj
+    obtain ⟨a,rfl⟩ := supp u x hx
+    obtain ⟨b,rfl⟩ := supp v y hy
+    exact (col a).1 (((hit i a b).mp hi).trans ((hit j a b).mp hj).symm)
+
+end Latin
+
+theorem latin_iff [Nontrivial I] (F : I → X → Y)
+    (hs : Fintype.card X = 2 * Fintype.card I) :
+    (price F : ℝ) = 1 - 1 / (Fintype.card I : ℝ) ↔ Latin F := by
+  constructor
+  · intro he
+    obtain ⟨_,_,h⟩ := (extremal_iff F).mp he
+    exact h.latin hs
+  · intro hl
+    obtain ⟨p,q,h⟩ := hl.trade
+    have hg := ((price_iff F (price F)).mp le_rfl).2
+    letI : Nonempty X := Fintype.card_pos_iff.mp (by rw [hs]; exact Nat.mul_pos (by decide) Fintype.card_pos)
+    exact le_antisymm ((sharp F _).mp (report_count_bound F))
+      (trade_lower F h (hg _ _ h.1 h.2.1))
+
+#print axioms Trade.latin
+#print axioms Latin.trade
+#print axioms latin_iff
 #print axioms rational_adversary
 #print axioms worst_pair
 #print axioms trade_lower
