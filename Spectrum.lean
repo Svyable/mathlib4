@@ -176,8 +176,10 @@ private theorem next_surj (σ : Perm S) (d : S → ℕ) :
     have e := congrArg (fun y : S => (⟨y, 0⟩ : Slots S d)) (σ.apply_symm_apply x)
     change nextSlot S σ d ⟨σ.symm x, Fin.last _⟩ = ⟨x, 0⟩
     unfold nextSlot
-    rw [dif_neg (show ¬ d (σ.symm x) < d (σ.symm x) from lt_irrefl _)]
-    exact e
+    split
+    · rename_i h
+      exact (lt_irrefl _ h).elim
+    · exact e
   · refine ⟨⟨x, ⟨k, by omega⟩⟩, ?_⟩
     simp [nextSlot, show k < d x by omega]
 
@@ -198,10 +200,16 @@ private theorem path_step (σ : Perm S) (d : S → ℕ) (p : Perm α)
       change (p.firstReturnPerm S x).val = (σ x).val
       rw [hp]
   rw [ht] at he
-  by_cases hi : i.val < d x
-  · simp [nextSlot, hi, pathAt, pow_succ', mul_apply]
-  · have hlast : i.val = d x := by omega
-    simp [nextSlot, hi, pathAt, hlast, ← he, pow_succ', mul_apply]
+  unfold nextSlot
+  split
+  · change p ((p ^ i.val) x.val) = (p ^ (i.val + 1)) x.val
+    rw [pow_succ', mul_apply]
+  · rename_i hi
+    change ¬ i.val < d x at hi
+    have hlast : i.val = d x := by omega
+    change p ((p ^ i.val) x.val) = (p ^ (0 : ℕ)) (σ x).val
+    rw [pow_zero, one_apply, hlast, ← mul_apply, ← pow_succ']
+    exact he
 
 private theorem path_read (σ : Perm S) (d : S → ℕ) (p : Perm α)
     (f : Slots S d → α) (hf : Function.Injective f)
