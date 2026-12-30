@@ -581,7 +581,7 @@ private theorem two_law (a d : X) :
     (∀ x, 0 ≤ twoPoint a d x) ∧ ∑ x, twoPoint a d x = 1 := by
   constructor
   · intro x; unfold twoPoint; split_ifs <;> norm_num
-  · simp [twoPoint, sum_add_distrib] <;> norm_num
+  · simp [twoPoint, sum_add_distrib]; norm_num
 
 omit [Fintype X] in
 private theorem two_mass (A : Finset X) (a d : X) (ha : a ∈ A) (hd : d ∉ A) :
@@ -732,6 +732,186 @@ theorem fair_pair_test (F : Finset (Finset (Finset X))) :
     obtain ⟨a,b,c,d,hr⟩ := (incompatible_iff_rectangle C D).mp hn
     exact rectangle_obstruction hC hD hr (h P hP Q hQ a b c d)
 
+
+/-- Every point of the obstructing segment is realized on the original
+space, with zero mass off the four directed pairs. -/
+theorem rectangle_attain {C D : Finset X} {a b c d : X}
+    (hr : Rectangle C D a b c d) (t : ℝ) (ht : 0 ≤ t) (ht' : t ≤ 1/2) :
+    ∃ w, Transport (twoPoint a d) (twoPoint b c) w ∧
+      (∑ i ∈ C, ∑ j ∈ C, w i j) = t ∧ (∑ i ∈ D, ∑ j ∈ D, w i j) = 1/2 - t := by
+  let w := fun i j => atom a b t i j + atom a c (1/2 - t) i j +
+    atom d b (1/2 - t) i j + atom d c t i j
+  have hw : Transport (twoPoint a d) (twoPoint b c) w := by
+    refine ⟨?_, ?_, ?_⟩
+    · intro i j
+      have h (x y : X) (s : ℝ) (hs : 0 ≤ s) : 0 ≤ atom x y s i j := by
+        unfold atom
+        split_ifs <;> first | exact hs | exact le_rfl
+      exact add_nonneg (add_nonneg (add_nonneg (h _ _ t ht) (h _ _ _ (sub_nonneg.mpr ht')))
+        (h _ _ _ (sub_nonneg.mpr ht'))) (h _ _ t ht)
+    · intro i
+      have row (x y : X) (s : ℝ) : ∑ j, atom x y s i j = if i = x then s else 0 := by
+        by_cases e : i = x <;> simp [atom,e]
+      simp only [w, sum_add_distrib, row, twoPoint]
+      split_ifs <;> ring
+    · intro j
+      have col (x y : X) (s : ℝ) : ∑ i, atom x y s i j = if j = y then s else 0 := by
+        simp [atom]
+      simp only [w, sum_add_distrib, col, twoPoint]
+      split_ifs <;> ring
+  obtain ⟨hC,hD⟩ := rect_inside hr hw
+  obtain ⟨ha,_,hb,_,hc,_,hd,_⟩ := hr
+  have had : a ≠ d := fun e => hd (e ▸ ha)
+  have hbc : b ≠ c := fun e => hc (e ▸ hb)
+  exact ⟨w,hw,hC.trans (by simp [w, atom, had, hbc]),
+    hD.trans (by simp [w, atom, had, hbc.symm])⟩
+
+omit [Fintype X] in
+theorem rectangle_four {C D : Finset X} {a b c d : X}
+    (hr : Rectangle C D a b c d) : ({a,b,c,d} : Finset X).card = 4 := by
+  obtain ⟨ha,ha',hb,hb',hc,hc',hd,hd'⟩ := hr
+  have hab : a ≠ b := fun e => hb' (e ▸ ha')
+  have hac : a ≠ c := fun e => hc (e ▸ ha)
+  have had : a ≠ d := fun e => hd (e ▸ ha)
+  have hbc : b ≠ c := fun e => hc (e ▸ hb)
+  have hbd : b ≠ d := fun e => hd (e ▸ hb)
+  have hcd : c ≠ d := fun e => hd' (e ▸ hc')
+  simp [hab,hac,had,hbc,hbd,hcd]
+
+theorem small_universal (F : Finset (Finset (Finset X))) (h : Fintype.card X ≤ 3) :
+    UniversalAgreement F := by
+  apply (universal_agreement_iff F).mpr
+  intro P _ Q _ C _ D _
+  by_contra hn
+  obtain ⟨a,b,c,d,hr⟩ := (incompatible_iff_rectangle C D).mp hn
+  have hl := card_le_univ ({a,b,c,d} : Finset X)
+  rw [rectangle_four hr] at hl
+  omega
+
+
+/-- The gap to maximal agreement, measured over the whole partition. -/
+def regret (P : Finset (Finset X)) (p q : X → ℝ) (w : X → X → ℝ) : ℝ :=
+  ∑ C ∈ P, (min (∑ i ∈ C, p i) (∑ j ∈ C, q j) - inside C w)
+
+/-- A second cell contributes the same deficit if it contains the other
+two points of the witness. -/
+def multiplicity (P : Finset (Finset X)) (d c : X) : ℝ :=
+  if ∃ A ∈ P, d ∈ A ∧ c ∈ A then 2 else 1
+
+private theorem opposite_entries {C D : Finset X} {a b c d : X}
+    (hr : Rectangle C D a b c d) {w : X → X → ℝ}
+    (hw : Transport (twoPoint a d) (twoPoint b c) w) : w d c = w a b := by
+  have h := rectangle_tradeoff hr hw
+  obtain ⟨hC,hD⟩ := rect_inside hr hw
+  change inside C w + inside D w = _ at h
+  rw [hC, hD] at h
+  obtain ⟨ha,_,hb,_,hc,_,hd,_⟩ := hr
+  have had : a ≠ d := fun e => hd (e ▸ ha)
+  have hcb : c ≠ b := fun e => hc (e.symm ▸ hb)
+  have col : w a c + w d c = 1/2 := by
+    calc
+      _ = ∑ i ∈ ({a,d} : Finset X), w i c := by simp [had]
+      _ = ∑ i, w i c := sum_subset (subset_univ _) (by
+        intro i _ hi
+        simp only [mem_insert, mem_singleton, not_or] at hi
+        exact outside_row hw hi.1 hi.2 c)
+      _ = _ := by rw [hw.2.2]; simp [twoPoint,hcb]
+  linarith
+
+private theorem one_regret {P : Finset (Finset X)} {C D : Finset X}
+    (hP : ∀ A ∈ P, ∀ B ∈ P, A ≠ B → Disjoint A B)
+    (hC : C ∈ P) {a b c d : X} (hr : Rectangle C D a b c d)
+    {w : X → X → ℝ} (hw : Transport (twoPoint a d) (twoPoint b c) w) :
+    regret P (twoPoint a d) (twoPoint b c) w = multiplicity P d c * (1/2 - w a b) := by
+  have hop := opposite_entries hr hw
+  have hin := (rect_inside hr hw).1
+  obtain ⟨ha,_,hb,_,hc,_,hd,_⟩ := hr
+  let g := fun A : Finset X =>
+    min (∑ i ∈ A, twoPoint a d i) (∑ i ∈ A, twoPoint b c i) - inside A w
+  have main : g C = 1/2 - w a b := by
+    unfold g
+    rw [two_mass C a d ha hd, two_mass C b c hb hc, min_self, hin]
+  have rest (A : Finset X) (hA : A ∈ P.erase C) :
+      g A = if d ∈ A ∧ c ∈ A then 1/2 - w a b else 0 := by
+    have dis := hP C hC A (mem_erase.mp hA).2 (mem_erase.mp hA).1.symm
+    have na := Finset.disjoint_left.mp dis ha
+    have nb := Finset.disjoint_left.mp dis hb
+    unfold g inside
+    by_cases hd' : d ∈ A
+    · by_cases hc' : c ∈ A
+      · have hi : (∑ i ∈ A, ∑ j ∈ A, w i j) = w d c := by
+          rw [sum_eq_single_of_mem d hd']
+          · exact sum_eq_single_of_mem c hc' fun j hj h => outside_col hw (fun e => nb (e ▸ hj)) h d
+          · intro i hi h
+            exact sum_eq_zero fun j _ => outside_row hw (fun e => na (e ▸ hi)) h j
+        rw [hi, hop]
+        simp [twoPoint, sum_add_distrib, na, nb, hd', hc']
+      · have hi : (∑ i ∈ A, ∑ j ∈ A, w i j) = 0 := by
+          exact sum_eq_zero fun i _ => sum_eq_zero fun j hj =>
+            outside_col hw (fun e => nb (e ▸ hj)) (fun e => hc' (e ▸ hj)) i
+        rw [hi]
+        norm_num [twoPoint, sum_add_distrib, na, nb, hd', hc']
+    · have hi : (∑ i ∈ A, ∑ j ∈ A, w i j) = 0 :=
+        sum_eq_zero fun i h => sum_eq_zero fun j _ =>
+          outside_row hw (fun e => na (e ▸ h)) (fun e => hd' (e ▸ h)) j
+      rw [hi]
+      by_cases hc' : c ∈ A <;> norm_num [twoPoint, sum_add_distrib, na, nb, hd', hc']
+  change (∑ A ∈ P, g A) = _
+  rw [← sum_erase_add _ _ hC, main]
+  unfold multiplicity
+  split
+  · rename_i h
+    obtain ⟨B,hB,db,cb⟩ := h
+    have he : B ∈ P.erase C := mem_erase.mpr ⟨fun e => hd (e ▸ db),hB⟩
+    rw [sum_eq_single_of_mem B he, rest B he, ite_eq_left ⟨db,cb⟩]
+    · ring
+    · intro A hA hne
+      rw [rest A hA, ite_eq_right]
+      exact fun h => Finset.disjoint_left.mp (hP A (mem_erase.mp hA).2 B hB hne) h.1 db
+  · rename_i h
+    have hz : ∑ A ∈ P.erase C, g A = 0 := by
+      apply sum_eq_zero
+      intro A hA
+      rw [rest A hA, ite_eq_right]
+      exact fun ha' => h ⟨A,(mem_erase.mp hA).2,ha'⟩
+    rw [hz, zero_add, one_mul]
+
+/-- The exact attainable pair of whole-partition agreement losses. -/
+theorem rectangle_regrets {P Q : Finset (Finset X)} {C D : Finset X}
+    (hP : ∀ A ∈ P, ∀ B ∈ P, A ≠ B → Disjoint A B)
+    (hQ : ∀ A ∈ Q, ∀ B ∈ Q, A ≠ B → Disjoint A B)
+    (hC : C ∈ P) (hD : D ∈ Q) {a b c d : X} (hr : Rectangle C D a b c d)
+    (u v : ℝ) :
+    (∃ w, Transport (twoPoint a d) (twoPoint b c) w ∧
+      regret P (twoPoint a d) (twoPoint b c) w = u ∧
+      regret Q (twoPoint a d) (twoPoint b c) w = v) ↔
+    ∃ t : ℝ, 0 ≤ t ∧ t ≤ 1/2 ∧ u = multiplicity P d c * (1/2 - t) ∧
+      v = multiplicity Q d b * t := by
+  have rev : Rectangle D C a c b d := by
+    obtain ⟨ha,ha',hb,hb',hc,hc',hd,hd'⟩ := hr
+    exact ⟨ha',ha,hc',hc,hb',hb,hd',hd⟩
+  have eq : twoPoint b c = twoPoint c b := by funext x; exact add_comm _ _
+  have second (w : X → X → ℝ) (hw : Transport (twoPoint a d) (twoPoint b c) w) :
+      regret Q (twoPoint a d) (twoPoint b c) w = multiplicity Q d b * (1/2 - w a c) := by
+    rw [eq]
+    exact one_regret hQ hD rev (eq ▸ hw)
+  constructor
+  · rintro ⟨w,hw,rfl,rfl⟩
+    have h := rectangle_tradeoff hr hw
+    change inside C w + inside D w = _ at h
+    obtain ⟨h1,h2⟩ := rect_inside hr hw
+    rw [h1,h2] at h
+    refine ⟨w a b,hw.1 _ _,by linarith [hw.1 a c],one_regret hP hC hr hw,?_⟩
+    rw [second w hw, show 1/2 - w a c = w a b by linarith]
+  · rintro ⟨t,ht,ht',rfl,rfl⟩
+    obtain ⟨w,hw,h1,h2⟩ := rectangle_attain hr t ht ht'
+    obtain ⟨e1,e2⟩ := rect_inside hr hw
+    refine ⟨w,hw,?_,?_⟩
+    · rw [one_regret hP hC hr hw, ← e1]; exact congrArg (fun z => multiplicity P d c * (1/2 - z)) h1
+    · rw [second w hw, ← e2]
+      change inside D w = _ at h2
+      rw [h2, sub_sub_cancel]
+
 #print axioms laminar_transport
 #print axioms variation_report
 #print axioms lossless_iff
@@ -750,5 +930,9 @@ theorem fair_pair_test (F : Finset (Finset (Finset X))) :
 #print axioms rectangle_obstruction
 #print axioms universal_agreement_iff
 #print axioms fair_pair_test
+#print axioms rectangle_attain
+#print axioms rectangle_four
+#print axioms small_universal
+#print axioms rectangle_regrets
 end
 end FiniteReporting
