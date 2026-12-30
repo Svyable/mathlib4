@@ -594,6 +594,7 @@ private theorem weighted_lift (F : I → X → Y) {p q : X → ℝ} (hp : Law p)
 omit [DecidableEq X] [DecidableEq Y] in
 private theorem law_marginal (f : X → Y) {p : X → ℝ} (hp : Law p) : Law (marginal f p) := by
   refine ⟨fun z => sum_nonneg fun x _ => hp.1 x, ?_⟩
+  classical
   unfold marginal fiber
   simp_rw [sum_filter]
   rw [sum_comm]
@@ -606,7 +607,8 @@ theorem rational_adversary (F : I → X → Y) (hpos : 0 < price F) :
       ∃ l : I → ℝ, (∀ i, 0 ≤ l i) ∧ 0 < ∑ i, l i ∧
         ∀ w, Transport (lift r) (lift t) w →
           (∑ i, l i) * (price F : ℝ) ≤ ∑ i, l i * gap (F i) (lift r) (lift t) w := by
-  have hm0 : price F ∈ insert 0 (scores F univ.toList univ.toList) := max'_mem _ _
+  have hm0 : priceOn F univ.toList univ.toList ∈ insert 0 (scores F univ.toList univ.toList) := max'_mem _ (insert_nonempty _ _)
+  change price F ∈ insert 0 (scores F univ.toList univ.toList) at hm0
   obtain ⟨⟨x,y⟩,hxy,e⟩ := mem_image.mp ((mem_insert.mp hm0).resolve_left hpos.ne')
   obtain ⟨hx,hy⟩ := mem_product.mp hxy
   let a := lift x
@@ -733,25 +735,25 @@ private theorem rigid_weights [Nontrivial I] (F : I → X → Y)
     rw [sum_const,card_univ,nsmul_eq_mul,mul_div_cancel₀ _ hn.ne']
   have lo (w) (hw : Transport p q w) :
       (∑ i, l i) - m ≤ ∑ i, l i * gap (F i) p q w := by
-    simpa [m,mul_sub,← mul_div_assoc] using h w hw
+    simpa [m,mul_sub,div_eq_mul_inv] using h w hw
   have up (j : I) (w) (hw : Transport p q w) (hz : gap (F j) p q w = 0) (i : I) :
       l i * gap (F i) p q w ≤ l i - (if i = j then l j else 0) := by
     by_cases e : i = j
     · subst i; simp [hz]
-    · simp only [if_neg e,sub_zero]
+    · simp only [ite_eq_right e,sub_zero]
       exact mul_le_of_le_one_right (hl i) (((report_optimum (F i) hp hq).2 w hw).2)
   have le (j : I) : l j ≤ m := by
     obtain ⟨w,hw,hz⟩ := (report_optimum (F j) hp hq).1
     have he := (lo w hw).trans (sum_le_sum (s := univ) fun i _ => up j w hw hz i)
-    simp only [sum_sub_distrib,sum_ite_eq',mem_univ,if_true] at he
+    simp only [sum_sub_distrib,sum_ite_eq',mem_univ,ite_true] at he
     linarith
   have equal := point_eq (g := fun _ => m) le hsum.symm
   intro j w hw hz i hij
   have hu := up j w hw hz
   have he := point_eq hu (le_antisymm (sum_le_sum fun k _ => hu k) (by
-    simp only [sum_sub_distrib,sum_ite_eq',mem_univ,if_true,equal j]
+    simp only [sum_sub_distrib,sum_ite_eq',mem_univ,ite_true,equal j]
     exact lo w hw)) i
-  rw [if_neg hij,sub_zero,equal i] at he
+  rw [ite_eq_right hij,sub_zero,equal i] at he
   exact mul_left_cancel₀ hm.ne' (he.trans (mul_one m).symm)
 
 private theorem gap_one {p q : X → ℝ} (hp : Law p) (hq : Law q)
@@ -771,7 +773,7 @@ private theorem gap_one {p q : X → ℝ} (hp : Law p) (hq : Law q)
   have h1 : (if f x = f y then w x y else 0) ≤ agreement f w :=
     (single_le_sum (fun z _ => hn x z) (mem_univ y)).trans
       (single_le_sum (fun i _ => sum_nonneg fun z _ => hn i z) (mem_univ x))
-  rw [if_pos he] at h1
+  rw [ite_eq_left he] at h1
   linarith
 
 
@@ -817,7 +819,7 @@ private theorem full_matching {p q : X → ℝ} (hp : Law p) (hq : Law q)
     simp only [gap,attainable,e,min_self,agreement,hw,rows,hp.2,(law_marginal f hq).2,sub_self]
   · intro x y hx hy h
     dsimp only [w]
-    rw [if_pos h]
+    rw [ite_eq_left h]
     exact div_pos (mul_pos hx hy) (hx.trans_le (pos p hp x))
 
 /-- Equal one-report marginals and at most one match across the two supports. -/
@@ -895,10 +897,97 @@ theorem extremal_iff [Nontrivial I] (F : I → X → Y) :
     exact le_antisymm ((price_iff F _).mpr ⟨hc.le,report_count_bound F⟩)
       (trade_lower F ht (h _ _ ht.1 ht.2.1))
 
+
+section Size
+open scoped Classical
+omit [DecidableEq X] [DecidableEq Y] [DecidableEq I]
+
+theorem Trade.symm {F : I → X → Y} {p q : X → ℝ} (h : Trade F p q) : Trade F q p :=
+  ⟨h.2.1,h.1,fun i => (h.2.2.1 i).symm,fun x y hx hy i j hi hj =>
+    h.2.2.2 y x hy hx i j hi.symm hj.symm⟩
+
+/-- Matching a positive atom in each report consumes disjoint portions of
+the opposite law. -/
+theorem Trade.atom_bound {F : I → X → Y} {p q : X → ℝ} (h : Trade F p q) (x : X) :
+    (Fintype.card I : ℝ) * p x ≤ 1 := by
+  rcases (h.1.1 x).eq_or_lt with hz|hx
+  · simp [← hz]
+  have one (y : X) : (∑ i, if F i y = F i x then q y else 0) ≤ q y := by
+    rcases (h.2.1.1 y).eq_or_lt with hy|hy
+    · simp [← hy]
+    by_cases hit : ∃ i, F i y = F i x
+    · obtain ⟨i,hi⟩ := hit
+      rw [sum_eq_single_of_mem i (mem_univ _), ite_eq_left hi]
+      intro j _ hji
+      exact ite_eq_right fun hj => hji (h.2.2.2 x y hx hy j i hj.symm hi.symm)
+    · push Not at hit
+      simp [hit,hy.le]
+  calc
+    _ = ∑ _ : I, p x := by simp
+    _ ≤ ∑ i, marginal (F i) q (F i x) := by
+      apply sum_le_sum
+      intro i _
+      rw [← h.2.2.1 i]
+      exact single_le_sum (fun j _ => h.1.1 j) (show x ∈ fiber (F i) (F i x) by simp [fiber])
+    _ ≤ ∑ y, q y := by
+      unfold marginal fiber
+      simp_rw [sum_filter]
+      rw [sum_comm]
+      exact sum_le_sum fun y _ => one y
+    _ = 1 := h.2.1.2
+
+theorem Trade.combined [Nontrivial I] {F : I → X → Y} {p q : X → ℝ}
+    (h : Trade F p q) (x : X) : (Fintype.card I : ℝ) * (p x + q x) ≤ 1 := by
+  rcases (h.1.1 x).eq_or_lt with hp|hp
+  · rw [← hp,zero_add]; exact h.symm.atom_bound x
+  rcases (h.2.1.1 x).eq_or_lt with hq|hq
+  · rw [← hq,add_zero]; exact h.atom_bound x
+  obtain ⟨i,j,hij⟩ := exists_pair_ne I
+  exact (hij (h.2.2.2 x x hp hq i j rfl rfl)).elim
+
+end Size
+
+/-- Sharp minimum size of a state space supporting the full loss. -/
+theorem extremal_size [Nontrivial I] (F : I → X → Y)
+    (he : (price F : ℝ) = 1 - 1 / (Fintype.card I : ℝ)) :
+    2 * Fintype.card I ≤ Fintype.card X := by
+  obtain ⟨r,t,h⟩ := (extremal_iff F).mp he
+  have hu := sum_le_sum (s := univ) fun x _ => h.combined x
+  rw [← mul_sum,sum_add_distrib,h.1.2,h.2.1.2,sum_const,card_univ,nsmul_eq_mul,mul_one] at hu
+  have h' : 2 * (Fintype.card I : ℝ) ≤ Fintype.card X := by linarith
+  exact_mod_cast h'
+
+def cyclicReports (n : ℕ) [NeZero n] (i : Fin n) (x : Bool × Fin n) :=
+  if x.1 then i + x.2 else x.2
+
+theorem cyclic_extremal (n : ℕ) [NeZero n] :
+    Fintype.card (Bool × Fin n) = 2 * n ∧
+      (price (cyclicReports n) : ℝ) = 1 - 1 / (n : ℝ) := by
+  refine ⟨by simp,?_⟩
+  have hu := (sharp (cyclicReports n) _).mp (report_count_bound (cyclicReports n))
+  rw [Fintype.card_fin] at hu
+  refine le_antisymm hu ?_
+  have hg := ((price_iff (cyclicReports n) _).mp le_rfl).2
+  suffices h : 1 - 1 / (Fintype.card (Fin n) : ℝ) ≤ price (cyclicReports n) by
+    simpa using h
+  apply sparse_agreement_bound (cyclicReports n) (fun i : Fin n => i)
+    (fun y => (false,y)) (fun y => (true,y)) _ _ _ hg
+  · intro j; exact ⟨Equiv.refl _,fun _ => rfl⟩
+  · intro j; exact ⟨Equiv.addLeft j,fun _ => rfl⟩
+  · intro y z i j hi hj
+    change y = i + z at hi
+    change y = j + z at hj
+    exact add_right_cancel (hi.symm.trans hj)
+
 #print axioms rational_adversary
 #print axioms worst_pair
 #print axioms trade_lower
 #print axioms extremal_iff
+#print axioms Trade.symm
+#print axioms Trade.atom_bound
+#print axioms Trade.combined
+#print axioms extremal_size
+#print axioms cyclic_extremal
 #print axioms ray_test
 #print axioms ray_ok
 #print axioms priceOn_iff
