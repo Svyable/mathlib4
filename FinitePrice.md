@@ -102,3 +102,13 @@ Let n = m+1. The proposed inequality in unordered edge edits reads D ≤ C n³ �
 * In `Pinned.varied`, switch the two partners at the exceptional and zero positions in the duplicate. This costs four edits. Now all partitions are distinct. The m original shifts still force price at least 1−1/m, and the row triangle inequality gives D ≥ 6n−16. The same asymptotic obstruction follows even with distinct reports.
 
 These are lower bounds. Neither optimality of six nor the existence of a universal finite coefficient is established. For the switched family only a lower bound on its price is used.
+
+## Matching upper bound for the pinned sequence
+
+Theorem `Pinned.six_iff` determines the optimal uniform coefficient for the entire pinned cyclic sequence, including even orders of the core. For nonnegative C, every member admits a Latin repair within C n³ δ if and only if C ≥ 6. The repair uses at most 6n−8 edits, compared with the lower bound 6n−12. This proves the sharp coefficient across the sequence, leaving a four-edit interval for individual minima.
+
+More generally, `Prolong.Core` takes a Latin square of order m=n−1 with a partial transversal of size m−1, indexed on the diagonal after row and column relabelling. The unused index is r. The permutation d records the selected symbols and takes the missing symbol at r. The proof assumes this certificate for an arbitrary core. It constructs one explicitly for every cyclic order.
+
+To add the exceptional point, switch the exceptional edge with the selected edge in each of the m−1 rows. Each switch deletes two edges and adds two. Leave row r alone. The new row takes the selected symbols in their original columns, the new symbol in column r, and the missing symbol in the exceptional column. This is a permutation and the column argument follows by transposition. Replacing the extra report costs at most 2n edits, for a total of 4(m−1)+2n. This edit guarantee allows an arbitrary perfect matching as the extra report.
+
+For a repeated core row, `Prolong.core_price` proves price 1−1/m and `Prolong.core_six` proves the coefficient-six bound. For the distinct switched construction the edit upper bound still holds, but its actual price need not follow from the duplicate-row argument. No general coefficient bound for unrestricted perfect matching families is inferred.
