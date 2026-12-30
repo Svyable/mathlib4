@@ -2252,6 +2252,139 @@ theorem no_uniform_stability (ε : ℝ) (he : 0 < ε) :
 
 end Blocks
 
+
+section Fracture
+omit [Fintype Y] [DecidableEq I]
+
+/-- Losing one matching edge changes at least four partner lists. -/
+omit [Fintype I] in
+theorem broken_edge (f g : X → Y)
+    (hf : ∀ x, (fiber f (f x)).card = 2) (hg : ∀ x, (fiber g (g x)).card = 2)
+    {a b : X} (hab : a ≠ b) (e : f a = f b) (d : g a ≠ g b) :
+    8 ≤ rowCost f g := by
+  classical
+  obtain ⟨c,hac,hc⟩ := two_cell a (hg a)
+  obtain ⟨t,hbt,ht⟩ := two_cell b (hg b)
+  have ca := (hc c).mpr (Or.inr rfl)
+  have tb := (ht t).mpr (Or.inr rfl)
+  have hbc : b ≠ c := fun h => d (ca.symm.trans (congrArg g h.symm))
+  have hat : a ≠ t := fun h => d ((congrArg g h).trans tb)
+  have hct : c ≠ t := fun h => d (ca.symm.trans ((congrArg g h).trans tb))
+  have miss (x : X) (ha : a ≠ x) (hb : b ≠ x) : f a ≠ f x := by
+    obtain ⟨y,_,hy⟩ := two_cell a (hf a)
+    intro he
+    exact hb (((hy b).mp e.symm).resolve_left hab.symm |>.trans
+      (((hy x).mp he.symm).resolve_left ha.symm).symm)
+  let C := fun x => (changed f g x).card
+  have cost (x y : X) (h : ¬ (f y = f x ↔ g y = g x)) : C x = 2 := by
+    unfold C
+    rw [mismatch _ _ _ (hf x) (hg x)]
+    split
+    next he => exact (h (he y)).elim
+    next => rfl
+  have ha := cost a b (fun h => d ((h.mp e.symm).symm))
+  have hb := cost b a (fun h => d (h.mp e))
+  have h1 := cost c a (fun h => miss c hac hbc (h.mpr ca.symm))
+  have h2 := cost t b (fun h => miss t hat hbt (e.trans (h.mpr tb.symm)))
+  have H := sum_le_sum_of_subset_of_nonneg (f := C)
+    (subset_univ ({a,b,c,t} : Finset X)) (fun _ _ _ => Nat.zero_le _)
+  change 8 ≤ ∑ x, C x
+  refine le_trans ?_ H
+  simp [hab,hac,hat,hbc,hbt,hct,ha,hb,h1,h2]
+
+theorem shared_edge_bound (F G : I → X → Y) (hg : Latin G)
+    (hf : ∀ i x, (fiber (F i) (F i x)).card = 2)
+    {a b : X} (hab : a ≠ b) (e : ∀ i, F i a = F i b)
+    {i j : I} (ne : i ≠ j) :
+    rowCost (F i) (G i) + rowCost (F j) (G j) +
+      8 * (Fintype.card I - 3) ≤ ∑ r, rowCost (F r) (G r) := by
+  classical
+  let S := univ \ ({i,j} : Finset I)
+  let K := S.filter fun r => G r a = G r b
+  have hk : K.card ≤ 1 := by
+    apply card_le_one.mpr
+    intro r hr t ht
+    exact hg.unique r t hab.symm (mem_filter.mp hr).2 (mem_filter.mp ht).2
+  have hs : S.card = Fintype.card I - 2 := by
+    unfold S
+    rw [card_sdiff_of_subset (subset_univ _)]
+    simp [ne]
+  have hsk : Fintype.card I - 3 ≤ (S \ K).card := by
+    rw [card_sdiff_of_subset (filter_subset _ _ : K ⊆ S)]
+    omega
+  have sub : 8 * (Fintype.card I - 3) ≤ ∑ r ∈ S, rowCost (F r) (G r) := by
+    calc
+      _ ≤ ∑ _r ∈ S \ K, 8 := by rw [sum_const,nsmul_eq_mul]; omega
+      _ ≤ ∑ r ∈ S \ K, rowCost (F r) (G r) := by
+        refine sum_le_sum fun r hr => broken_edge _ _ (hf r) (hg.cell r) hab (e r) ?_
+        exact fun h => (mem_sdiff.mp hr).2 (mem_filter.mpr ⟨(mem_sdiff.mp hr).1,h⟩)
+      _ ≤ _ := sum_le_sum_of_subset_of_nonneg sdiff_subset (fun _ _ _ => Nat.zero_le _)
+  rw [← sum_sdiff (subset_univ ({i,j} : Finset I)),sum_pair ne,add_comm]
+  exact Nat.add_le_add_right sub _
+
+end Fracture
+
+namespace Pinned
+
+variable {m : ℕ} [NeZero m]
+
+abbrev Idx (m : ℕ) := Option (Fin m)
+abbrev Space (m : ℕ) := Bool × Idx m
+
+def row (a : Fin m) (x : Space m) : Idx m :=
+  if x.1 then x.2.map (a + ·) else x.2
+
+def family (i : Idx m) := row (i.getD 0)
+
+theorem perfect (i : Idx m) (x : Space m) :
+    (fiber (family i) (family i x)).card = 2 := by
+  let a := i.getD 0
+  have cell (y : Idx m) : fiber (row a) y = {(false,y),(true,y.map (· - a))} := by
+    ext z
+    rcases z with ⟨b,t⟩
+    cases b <;> cases t <;> cases y <;> simp [fiber,row,eq_sub_iff_add_eq,add_comm]
+  change (fiber (row a) (family i x)).card = 2
+  rw [cell]
+  simp
+
+theorem exact_price : (price (@family m _) : ℝ) = 1 - 1 / (m : ℝ) := by
+  apply le_antisymm
+  · apply (sharp _ _).mp
+    have h := report_count_bound (@row m _)
+    rw [Fintype.card_fin] at h
+    intro p q hp hq
+    obtain ⟨w,hw,hw'⟩ := h p q hp hq
+    exact ⟨w,hw,fun i => hw' (i.getD 0)⟩
+  · have ht : Trade (@row m _) (spread (fun a : Fin m => (true,some a)))
+        (spread (fun a : Fin m => (false,some a))) := by
+      refine square_trade _ _ (fun i a => i+a) (fun i => (Equiv.addLeft i).bijective)
+        (fun a => (Equiv.addRight a).bijective) ?_
+      intro i a b
+      simp [row]
+    have hg := ((price_iff (@family m _) _).mp le_rfl).2
+    obtain ⟨w,hw,h⟩ := hg _ _ ht.1 ht.2.1
+    have he := trade_lower _ ht (ε := (price (@family m _) : ℝ)) ⟨w,hw,fun i => h (some i)⟩
+    simpa using he
+
+theorem lower (G : Idx m → Space m → Idx m) (hg : Latin G) :
+    6 * m ≤ edits family G + 6 := by
+  have h := shared_edge_bound family G hg perfect
+    (show (true,none) ≠ (false,none) by simp) (fun _ => rfl)
+    (show (none : Idx m) ≠ some 0 by simp)
+  have h2 := repeated_row hg none (some 0) (by simp) (family none) (perfect none)
+  change 2 * Fintype.card (Space m) ≤ rowCost (family none) (G none) +
+    rowCost (family (some 0)) (G (some 0)) at h2
+  simp only [Space,Idx,Fintype.card_prod,Fintype.card_bool,Fintype.card_option,Fintype.card_fin] at h h2
+  unfold edits
+  omega
+
+end Pinned
+
+#print axioms broken_edge
+#print axioms shared_edge_bound
+#print axioms Pinned.perfect
+#print axioms Pinned.exact_price
+#print axioms Pinned.lower
 #print axioms partner_capacity
 #print axioms matching_diameter
 #print axioms Blocks.target_latin
