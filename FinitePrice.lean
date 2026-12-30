@@ -2022,7 +2022,6 @@ def family (i : Index k m) (x : State k m) : Index k m :=
 def target (i : Index k m) (x : State k m) : Index k m :=
   if x.1 then i + x.2 else x.2
 
-omit [NeZero k] [NeZero m] in
 theorem target_latin : Latin (@target k m) := by
   refine ⟨fun a => (true,a),fun b => (false,b),fun i a => i+a,?_,?_,?_,?_,?_,?_,?_⟩
   · exact fun _ _ e => congrArg Prod.snd e
@@ -2088,7 +2087,7 @@ theorem exact_edits :
     obtain ⟨a,_,rfl⟩ := mem_image.mp hi
     funext x
     rcases x with ⟨b,u,v⟩
-    cases b <;> simp [family,target,base_shift,Prod.ext_iff]
+    cases b <;> simp [family,target,base_shift]
   have hu : (∑ i : Index k m, rowCost (family i) (target i)) ≤
       (k*m-k) * (2 * (k*m) * 2) := by
     rw [← sum_sdiff (subset_univ S)]
@@ -2103,7 +2102,6 @@ theorem exact_edits :
     rw [sum_const,card_sdiff_of_subset (subset_univ S),hs,nsmul_eq_mul] at h
     simpa [Index,State] using h
   rw [show (k*m-k) * (2 * (k*m) * 2) = 2 * (k*m) * (k*m-k) * 2 by ring] at hu
-  norm_cast at h
   unfold edits
   omega
 
@@ -2117,7 +2115,7 @@ theorem price_lower : 1 - 1 / (k : ℝ) ≤ (price (@family k m _ _) : ℝ) := b
   · intro i
     refine ⟨Equiv.addLeft (i,0),?_⟩
     rintro ⟨a,b⟩
-    simp [family,base_shift,Prod.ext_iff]
+    simp [family,base_shift]
   · intro y z i j hi hj
     have eq := congrArg Prod.fst (hi.symm.trans hj)
     simpa [family,base_shift] using eq
@@ -2203,7 +2201,7 @@ theorem cell_cover_bound {J : Type*} [Fintype J] [Nonempty J]
   apply le_of_mul_le_mul_left _ hn0
   refine (hu.trans h2).trans_eq ?_
   change _ = n * (_ * (1 - 1 / n))
-  rw [mul_left_comm n,mul_sub,mul_one,mul_div_cancel₀ _ hn0.ne']
+  rw [mul_left_comm n,mul_sub n,mul_one,mul_div_cancel₀ _ hn0.ne']
 
 end Cover
 
@@ -2221,6 +2219,39 @@ theorem Blocks.exact_price (k m : ℕ) [NeZero k] [NeZero m] :
     · simp [fiber,Blocks.family,Prod.ext_iff,e]
   simpa using cell_cover_bound (@Blocks.family k m _ _) (fun j : Fin k => Blocks.family (j,0)) cover
 
+
+namespace Blocks
+
+/-- Arbitrarily close to the price ceiling and simultaneously to the full
+two-edge-per-match edit bound, even with no repeated partition. -/
+theorem no_uniform_stability (ε : ℝ) (he : 0 < ε) :
+    ∃ k : ℕ, ∃ F : Index k k → State k k → Index k k, 1 < k ∧
+      (∀ i x, (fiber (F i) (F i x)).card = 2) ∧
+      (∀ i j : Index k k, (∀ x y, F i x = F i y ↔ F j x = F j y) → i = j) ∧
+      (1 - 1 / ((k : ℝ) * k)) - (price F : ℝ) < ε ∧
+      ∀ G : Index k k → State k k → Index k k, Latin G →
+        (2 - ε) * ((k : ℝ) * k)^2 < edits F G := by
+  obtain ⟨k,hk⟩ := exists_nat_gt (max 1 (2 / ε))
+  have h1 : (1 : ℝ) < k := (le_max_left _ _).trans_lt hk
+  have h2 : 2 < (k : ℝ) * ε := (div_lt_iff₀ he).mp ((le_max_right _ _).trans_lt hk)
+  have hnat : 1 < k := by exact_mod_cast h1
+  let inst : NeZero k := ⟨by omega⟩
+  let : Nontrivial (Fin k) := Fintype.one_lt_card_iff_nontrivial.mp (by simpa using hnat)
+  have hp : (0 : ℝ) < k := by linarith
+  refine ⟨k,family,hnat,perfect,distinct,?_,?_⟩
+  · rw [exact_price]
+    have h3 : 1 / (k : ℝ) < ε := (div_lt_iff₀ hp).mpr (by linarith)
+    linarith [one_div_pos.mpr (mul_pos hp hp)]
+  · intro G hg
+    have ht : k ≤ k*k := Nat.le_mul_of_pos_left _ (by omega)
+    have h4 : (2 : ℝ) * (k*k) * (↑(k*k-k : ℕ) : ℝ) ≤ edits family G := by
+      exact_mod_cast lower G hg
+    rw [Nat.cast_sub ht,Nat.cast_mul] at h4
+    refine lt_of_lt_of_le ?_ h4
+    linarith only [mul_lt_mul_of_pos_right h2 (mul_pos hp (mul_pos hp hp))]
+
+end Blocks
+
 #print axioms partner_capacity
 #print axioms matching_diameter
 #print axioms Blocks.target_latin
@@ -2231,6 +2262,7 @@ theorem Blocks.exact_price (k m : ℕ) [NeZero k] [NeZero m] :
 #print axioms Blocks.price_lower
 #print axioms cell_cover_bound
 #print axioms Blocks.exact_price
+#print axioms Blocks.no_uniform_stability
 #print axioms Latin.cell
 #print axioms constant_cost
 #print axioms damaged_price
