@@ -2719,7 +2719,7 @@ private theorem switch_cost {f : Idx m → Idx m} (hf : Function.Bijective f)
 theorem repair_bound (C : Core m) (F : Idx m → Space m → Idx m)
     (h : ∀ i, F (some i) = report (Option.map (C.L i)))
     (h0 : ∀ x, (fiber (F none) (F none x)).card = 2) :
-    edits F (repair C) ≤ 6*m+2 := by
+    edits F (repair C) ≤ 6*m-2 := by
   have hc := latin_repair C
   have hu (i : Fin m) : rowCost (F (some i)) (repair C (some i)) ≤ 8 := by
     rw [h]
@@ -2735,9 +2735,21 @@ theorem repair_bound (C : Core m) (F : Idx m → Space m → Idx m)
       rw [repair,eq]
       exact switch_cost (mapped _ (C.rows i).1) i
   have h1 := matching_upper _ _ h0 (hc.cell none)
-  have h2 := sum_le_sum (s := univ) fun i _ => hu i
+  have h2 := sum_le_sum (s := univ.erase C.r) fun i _ => hu i
+  have hr : rowCost (F (some C.r)) (repair C (some C.r)) = 0 := by
+    have eq : repair C (some C.r) = F (some C.r) := by
+      rw [h,repair]
+      congr 1
+      funext a
+      simp [extend]
+    rw [eq]
+    simp [rowCost,changed]
+  have he := sum_erase_add univ (fun i => rowCost (F (some i)) (repair C (some i))) (mem_univ C.r)
+  rw [hr,add_zero] at he
+  rw [he,sum_const,card_erase_of_mem (mem_univ C.r)] at h2
   simp only [Space,Idx,Fintype.card_prod,Fintype.card_bool,Fintype.card_option,
-    Fintype.card_fin,sum_const,card_univ,nsmul_eq_mul] at h1 h2
+    Fintype.card_fin,card_univ,nsmul_eq_mul] at h1 h2
+  have hm := C.r.isLt
   norm_cast at h2
   unfold edits
   rw [Fintype.sum_option]
@@ -2761,7 +2773,7 @@ theorem order_bij : Function.Bijective (@orderRow m) := by
   have he := congrArg Fin.val e
   unfold orderRow at he
   apply Fin.ext
-  split_ifs at he <;> omega
+  split_ifs at he <;> (try dsimp only at he) <;> omega
 
 def symbol (i : Fin m) : Fin m :=
   if _e : 2*i.val < m then ⟨2*i.val,by omega⟩ else ⟨2*i.val+1-m-m%2,by omega⟩
@@ -2771,7 +2783,7 @@ theorem symbol_inj : Function.Injective (@symbol m) := by
   have he := congrArg Fin.val e
   unfold symbol at he
   apply Fin.ext
-  split_ifs at he <;> omega
+  split_ifs at he <;> (try dsimp only at he) <;> omega
 
 def lastIndex (m : ℕ) [NeZero m] : Fin m := ⟨m-1,by have := NeZero.ne m; omega⟩
 
@@ -2791,10 +2803,10 @@ theorem diagonal (i : Fin m) (h : i ≠ lastIndex m) : orderRow i + i = symbol i
     omega
   · have he : m ≤ (orderRow i).val + i.val := by
       unfold orderRow
-      split_ifs <;> omega
+      split_ifs <;> (try dsimp only) <;> omega
     rw [Nat.mod_eq_sub_mod he,Nat.mod_eq_of_lt (by omega)]
     unfold symbol orderRow
-    split_ifs <;> omega
+    split_ifs <;> (try dsimp only) <;> omega
 
 def cyclicCore (m : ℕ) [NeZero m] : Core m where
   L i a := orderRow i + a
@@ -2805,6 +2817,7 @@ def cyclicCore (m : ℕ) [NeZero m] : Core m where
   inj := symbol_inj
   diag := diagonal
 
+omit [NeZero m] in
 private theorem relabel {F : Idx m → Space m → Idx m} (h : Latin F) (e : Equiv.Perm (Idx m)) :
     Latin (F ∘ e) := by
   obtain ⟨u,v,s,hu,hv,hd,cover,hr,hc,hit⟩ := h
@@ -2816,7 +2829,7 @@ on 2m states with a common exceptional edge. -/
 theorem cyclic_repair (F : Idx m → Space m → Idx m)
     (h : ∀ i, F (some i) = row i)
     (h0 : ∀ x, (fiber (F none) (F none x)).card = 2) :
-    ∃ G : Idx m → Space m → Idx m, Latin G ∧ edits F G ≤ 6*m+2 := by
+    ∃ G : Idx m → Space m → Idx m, Latin G ∧ edits F G ≤ 6*m-2 := by
   let e := Equiv.ofBijective (Option.map (@orderRow m)) (mapped _ order_bij.1)
   let T := repair (cyclicCore m)
   refine ⟨T ∘ e.symm,relabel (latin_repair _) e.symm,?_⟩
@@ -2864,7 +2877,8 @@ theorem six_iff (C : ℝ) (hc : 0 ≤ C) :
   · intro h m inst
     obtain ⟨G,hg,hu⟩ := Prolong.cyclic_repair (@family m inst) (fun _ => rfl) (perfect none)
     refine ⟨G,hg,?_⟩
-    have hb : (edits family G : ℝ) ≤ 6*m+2 := by exact_mod_cast hu
+    have hb : (edits family G : ℝ) ≤ 6*m+2 := by
+      exact_mod_cast (show edits family G ≤ 6*m+2 by omega)
     have hs := scale_ge m
     have hm : 0 ≤ (m : ℝ) := by positivity
     exact le_trans (by linarith : (edits family G : ℝ) ≤ 6 * scale (@family m inst))
