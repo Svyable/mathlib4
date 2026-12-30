@@ -405,11 +405,11 @@ private noncomputable def aboveEquiv (a : S → ℕ) (N : ℕ)
         unfold L
         omega⟩
     invFun := fun f => ⟨fun x => f.val (some x) + (a x + 1), by
-      refine ⟨fun x => by omega, ?_⟩
+      refine ⟨fun x => by dsimp; omega, ?_⟩
       have hf := f.property
       rw [Fintype.sum_option] at hf
       unfold L at hf
-      simp [sum_add_distrib]
+      simp only [sum_add_distrib, sum_const, card_univ, Fintype.card_coe, smul_eq_mul, mul_one]
       omega⟩
     left_inv := by
       intro t
@@ -427,7 +427,7 @@ private noncomputable def aboveEquiv (a : S → ℕ) (N : ℕ)
         have hf := f.property
         rw [Fintype.sum_option] at hf
         unfold L at hf
-        simp [sum_add_distrib]
+        simp only [sum_add_distrib, sum_const, card_univ, Fintype.card_coe, smul_eq_mul, mul_one]
         omega }
 
 theorem tail_card (B : Finset (Perm S)) (a : S → ℕ) :
@@ -440,7 +440,7 @@ theorem tail_card (B : Finset (Perm S)) (a : S → ℕ) :
   by_cases h : (∑ x, a x) + S.card ≤ N
   · let T := Above S a N
     let e := aboveEquiv S a N h
-    letI : Fintype T := Fintype.ofEquiv _ e.symm
+    let _ : Fintype T := Fintype.ofEquiv _ e.symm
     have ct : Fintype.card T = (N - ∑ x, a x).choose S.card := by
       rw [Fintype.card_congr e, Sym.card_sym_eq_choose, Fintype.card_option,
         Fintype.card_coe, show S.card + 1 + (N - (∑ x, a x) - S.card) - 1 =
@@ -469,6 +469,7 @@ theorem tail_card (B : Finset (Perm S)) (a : S → ℕ) :
     change Nat.card E = _
     rw [← Nat.card_congr (Equiv.ofBijective g hg), Nat.card_sigma]
     simp only [cf, sum_const, card_univ, Fintype.card_prod, Fintype.card_coe, ct, smul_eq_mul]
+    rfl
   · have hm : S.card ≠ 0 := by
       intro hz
       have he : S = ∅ := card_eq_zero.mp hz
@@ -479,5 +480,124 @@ theorem tail_card (B : Finset (Perm S)) (a : S → ℕ) :
     change Nat.card E = B.card * (N - ∑ x, a x).choose S.card * _
     rw [Nat.card_of_isEmpty, Nat.choose_eq_zero_of_lt (by omega), mul_zero, zero_mul]
 
+
+open scoped Classical
+
+/-- Binomial score for the excess beyond a strict lower threshold. -/
+def excessScore (n a k : ℕ) : ℕ := if a < n then (n - (a + 1)).choose k else 0
+
+private theorem score_step (n a k : ℕ) (hk : 0 < k) :
+    excessScore n a k =
+      excessScore n (a + 1) (k - 1) + excessScore n (a + 1) k := by
+  unfold excessScore
+  by_cases h : a + 1 < n
+  · rw [ite_eq_left (show a < n by omega), ite_eq_left h, ite_eq_left h]
+    conv => lhs; rw [show n - (a + 1) = n - (a + 1 + 1) + 1 by omega,
+      show k = k - 1 + 1 by omega, Nat.choose_succ_succ']
+    rw [Nat.sub_add_cancel hk]
+  · rw [ite_eq_right h, ite_eq_right h]
+    split
+    · exact Nat.choose_eq_zero_of_lt (by omega)
+    · rfl
+
+private theorem score_zero (p : Perm α) (a : S → ℕ) :
+    (∏ x, excessScore (p.firstReturnTime S x) (a x) 0) =
+      if ∀ x, a x < p.firstReturnTime S x then 1 else 0 := by
+  split
+  · rename_i h
+    exact prod_eq_one fun x _ => by simp [excessScore, h x]
+  · rename_i h
+    push Not at h
+    obtain ⟨x, hx⟩ := h
+    exact prod_eq_zero (mem_univ x) (by simp [excessScore, hx])
+
+omit [Fintype α] in
+private theorem score_prod_step (n a k : S → ℕ) (i : S) (hi : 0 < k i) :
+    (∏ x, excessScore (n x) (a x) (k x)) =
+      (∏ x, excessScore (n x) (Function.update a i (a i + 1) x)
+        (Function.update k i (k i - 1) x)) +
+      (∏ x, excessScore (n x) (Function.update a i (a i + 1) x) (k x)) := by
+  let P := ∏ x ∈ univ.erase i, excessScore (n x) (a x) (k x)
+  have aux (b c : S → ℕ) (hb : ∀ x, x ≠ i → b x = a x) (hc : ∀ x, x ≠ i → c x = k x) :
+      (∏ x, excessScore (n x) (b x) (c x)) = P * excessScore (n i) (b i) (c i) := by
+    rw [← prod_erase_mul _ _ (mem_univ i)]
+    congr 1
+    exact prod_congr rfl fun x hx => by rw [hb x (mem_erase.mp hx).1, hc x (mem_erase.mp hx).1]
+  rw [aux a k (by simp) (by simp),
+    aux (Function.update a i (a i + 1)) (Function.update k i (k i - 1))
+      (fun x hx => Function.update_of_ne hx _ _) (fun x hx => Function.update_of_ne hx _ _),
+    aux (Function.update a i (a i + 1)) k (fun x hx => Function.update_of_ne hx _ _) (by simp),
+    Function.update_self, Function.update_self, score_step _ _ _ hi, mul_add]
+
+
+omit [Fintype α] in
+private theorem update_sum (k : S → ℕ) (i : S) (v : ℕ) :
+    (∑ x, Function.update k i v x) + k i = (∑ x, k x) + v := by
+  have he : (∑ x ∈ univ.erase i, Function.update k i v x) = ∑ x ∈ univ.erase i, k x :=
+    sum_congr rfl fun x hx => Function.update_of_ne (mem_erase.mp hx).1 _ _
+  rw [← sum_erase_add _ (Function.update k i v) (mem_univ i),
+    ← sum_erase_add _ k (mem_univ i), he, Function.update_self]
+  omega
+
+/-- Mixed binomial moments, simultaneously restricted by a return-permutation
+event and an arbitrary vector of strict lower thresholds. -/
+theorem mixed_sum (B : Finset (Perm S)) (a k : S → ℕ) :
+    (∑ p : Perm α, if p.firstReturnPerm S ∈ B then
+      ∏ x, excessScore (p.firstReturnTime S x) (a x) (k x) else 0) =
+      B.card * (Fintype.card α - ∑ x, a x).choose (S.card + ∑ x, k x) *
+        Nat.factorial (Fintype.card α - S.card) := by
+  induction hn : Fintype.card α - ∑ x, a x using Nat.strong_induction_on generalizing a k with
+  | h n ih =>
+    by_cases hz : ∀ x, k x = 0
+    · have he := tail_card S B a
+      rw [Nat.card_eq_fintype_card, Fintype.card_subtype] at he
+      have both (P Q : Prop) [Decidable P] [Decidable Q] :
+          (if P then if Q then (1 : ℕ) else 0 else 0) = (if P ∧ Q then 1 else 0) := by
+        by_cases h : P <;> simp [h]
+      simp only [hz, score_zero, sum_const_zero, add_zero, both]
+      rw [← hn, ← he, ← sum_filter, sum_const, smul_eq_mul, mul_one]
+    push Not at hz
+    obtain ⟨i, hi⟩ := hz
+    have hpos : 0 < k i := Nat.pos_of_ne_zero hi
+    by_cases h0 : n = 0
+    · subst n
+      have hs : 0 < S.card := card_pos.mpr ⟨i.val, i.property⟩
+      rw [Nat.choose_eq_zero_of_lt (by omega), mul_zero, zero_mul]
+      apply sum_eq_zero
+      intro p _
+      split
+      · have hx : ¬ ∀ x, a x < p.firstReturnTime S x := by
+          intro h
+          have := (min_mass S a _ h).trans (p.sum_firstReturnTime_le_card S)
+          omega
+        push Not at hx
+        obtain ⟨x, hx⟩ := hx
+        exact prod_eq_zero (mem_univ x) (by simp [excessScore, hx])
+      · rfl
+    let b := Function.update a i (a i + 1)
+    let l := Function.update k i (k i - 1)
+    have hb : (∑ x, b x) = (∑ x, a x) + 1 := by
+      have := update_sum S a i (a i + 1)
+      unfold b
+      omega
+    have hl : (∑ x, k x) = (∑ x, l x) + 1 := by
+      have := update_sum S k i (k i - 1)
+      unfold l
+      omega
+    have hbn : Fintype.card α - ∑ x, b x = n - 1 := by omega
+    have ih1 := ih (n - 1) (by omega) b l hbn
+    have ih2 := ih (n - 1) (by omega) b k hbn
+    have step (p : Perm α) := score_prod_step S (p.firstReturnTime S) a k i hpos
+    have split_if (P : Prop) [Decidable P] (u v : ℕ) :
+        (if P then u + v else 0) = (if P then u else 0) + (if P then v else 0) := by
+      split <;> simp
+    simp_rw [step, split_if]
+    rw [sum_add_distrib, ih1, ih2, ← add_mul, ← mul_add]
+    rw [hl, ← Nat.add_assoc]
+    congr 2
+    exact (by simpa only [Nat.sub_add_cancel (show 1 ≤ n by omega)] using
+      (Nat.choose_succ_succ' (n - 1) (S.card + ∑ x, l x)).symm)
+
 #print axioms tail_card
+#print axioms mixed_sum
 end Equiv.Perm
