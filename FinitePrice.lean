@@ -2451,6 +2451,10 @@ theorem row_triangle (f g h : X → Y) : rowCost f h ≤ rowCost f g + rowCost g
   exact hy (hn.1.trans hn.2)
 end Triangle
 
+omit [DecidableEq X] [DecidableEq Y] [Fintype Y] in
+private theorem fiber_rule (f : X → Y) (z : Y) (x : X) :
+    x ∈ fiber f z ↔ f x = z := by simp [fiber]
+
 namespace Pinned
 variable {m : ℕ} [NeZero m]
 
@@ -2468,7 +2472,13 @@ theorem varied_perfect (i : Idx m) (x : Space m) :
     have cell (y : Idx m) : fiber exchange y = {(false,y),(true,s.symm y)} := by
       ext z
       rcases z with ⟨b,t⟩
-      cases b <;> simp [fiber,exchange,Equiv.eq_symm_apply,s]
+      rw [fiber_rule]
+      cases b
+      · simp [exchange]
+      · rw [mem_insert,mem_singleton]
+        change s t = y ↔ (true,t) = (false,y) ∨ (true,t) = (true,s.symm y)
+        have hh : t = s.symm y ↔ s t = y := by rw [Equiv.eq_symm_apply]
+        simp [hh]
     change (fiber exchange (exchange x)).card = 2
     rw [cell]
     simp
