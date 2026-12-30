@@ -1183,7 +1183,7 @@ private theorem orthant_test (T : Set (I → ℝ)) (hc : Convex ℝ T) (hk : IsC
       _ = f (∑ i, z i • b i) := congrArg f hz
       _ = _ := by
         rw [map_sum]
-        exact sum_congr rfl fun i _ => by rw [map_smul, smul_eq_mul, mul_comm]; rfl
+        exact sum_congr rfl fun i _ => by rw [map_smul, smul_eq_mul, mul_comm]
   obtain ⟨z,hz,hle⟩ := h l hl
   have hzz := hv z hz
   rw [repr] at hzz he
@@ -1273,9 +1273,145 @@ theorem report_count_bound [Nonempty I] (F : I → X → Y) :
   rw [mul_sub, mul_one, ← mul_div_assoc, mul_one]
   linarith
 
+
+variable {J : Type*} [Fintype J]
+
+/-- Push the uniform law through a parametrization, allowing repeated words. -/
+def spread (u : Y → X) (x : X) : ℝ :=
+  ∑ y, if u y = x then 1 / (Fintype.card Y : ℝ) else 0
+
+private theorem law_spread [Nonempty Y] (u : Y → X) : Law (spread u) := by
+  constructor
+  · intro x
+    apply sum_nonneg
+    intro y _
+    split <;> positivity
+  · unfold spread
+    rw [sum_comm]
+    have hn : (Fintype.card Y : ℝ) ≠ 0 := by exact_mod_cast (Fintype.card_pos (α := Y)).ne'
+    simp [hn]
+
+omit [Fintype X] in
+private theorem spread_support (u : Y → X) (x : X) (h : 0 < spread u x) :
+    ∃ y, u y = x := by
+  by_contra! hn
+  simp [spread,hn] at h
+
+private theorem uniform_marginal (f : X → Y) (u : Y → X) (e : Y ≃ Y)
+    (he : ∀ y, f (u y) = e y) (z : Y) :
+    marginal f (spread u) z = 1 / (Fintype.card Y : ℝ) := by
+  unfold marginal spread
+  rw [sum_comm]
+  have aux (y : Y) : (∑ x ∈ fiber f z, if u y = x then 1 / (Fintype.card Y : ℝ) else 0) =
+      if y = e.symm z then 1 / (Fintype.card Y : ℝ) else 0 := by
+    simp [fiber,he,Equiv.eq_symm_apply]
+  simp_rw [aux]
+  simp
+
+omit [Fintype I] in
+/-- A certificate of global loss. Both latent sources are uniform on each
+selected report, and any two supported words agree at most once. -/
+theorem sparse_agreement_bound [Nonempty Y] [Nonempty J]
+    (F : I → X → Y) (e : J → I) (u v : Y → X)
+    (hu : ∀ j, ∃ a : Y ≃ Y, ∀ y, F (e j) (u y) = a y)
+    (hv : ∀ j, ∃ a : Y ≃ Y, ∀ y, F (e j) (v y) = a y)
+    (hs : ∀ y z i j, F (e i) (u y) = F (e i) (v z) →
+      F (e j) (u y) = F (e j) (v z) → i = j)
+    {ε : ℝ} (h : GlobalBound F ε) : 1 - 1 / (Fintype.card J : ℝ) ≤ ε := by
+  obtain ⟨w,hw,hg⟩ := h _ _ (law_spread u) (law_spread v)
+  have opt (i : J) : attainable (F (e i)) (spread u) (spread v) = 1 := by
+    obtain ⟨a,ha⟩ := hu i
+    obtain ⟨b,hb⟩ := hv i
+    have eq : marginal (F (e i)) (spread v) = marginal (F (e i)) (spread u) :=
+      funext fun z => (uniform_marginal _ _ b hb z).trans (uniform_marginal _ _ a ha z).symm
+    unfold attainable
+    simp only [eq,min_self]
+    exact (law_marginal _ (law_spread u)).2
+  have localBound (x y : X) :
+      (∑ i, if F (e i) x = F (e i) y then w x y else 0) ≤ w x y := by
+    rcases (hw.1 x y).eq_or_lt with hz|hz
+    · simp [← hz]
+    obtain ⟨s,rfl⟩ := spread_support u x (hz.trans_le
+      ((single_le_sum (fun j _ => hw.1 x j) (mem_univ y)).trans_eq (hw.2.1 x)))
+    obtain ⟨t,rfl⟩ := spread_support v y (hz.trans_le
+      ((single_le_sum (fun i _ => hw.1 i y) (mem_univ _)).trans_eq (hw.2.2 y)))
+    by_cases hit : ∃ i, F (e i) (u s) = F (e i) (v t)
+    · obtain ⟨i,hi⟩ := hit
+      rw [sum_eq_single_of_mem i (mem_univ _), ite_eq_left hi]
+      · exact le_rfl
+      · intro j _ hji
+        exact ite_eq_right fun hj => hji (hs s t j i hj hi)
+    · push Not at hit
+      simp [hit,hz.le]
+  have total : ∑ i, agreement (F (e i)) w ≤ 1 := by
+    unfold agreement
+    rw [sum_comm]
+    calc
+      _ ≤ ∑ x, spread u x := by
+        apply sum_le_sum
+        intro x _
+        rw [sum_comm, ← hw.2.1 x]
+        exact sum_le_sum fun y _ => localBound x y
+      _ = 1 := (law_spread u).2
+  have hall := sum_le_sum (s := univ) (fun i _ => hg (e i))
+  simp only [gap,opt,sum_sub_distrib,sum_const,card_univ,nsmul_eq_mul,mul_one] at hall
+  have hJ : 0 < (Fintype.card J : ℝ) := by exact_mod_cast (Fintype.card_pos (α := J))
+  apply (sub_le_comm).mpr
+  apply (le_div_iff₀ hJ).mpr
+  nlinarith
+
+/-- On the full product space a cyclic shift realizes the lower bound
+for every cardinal that embeds into both the alphabet and the index set. -/
+theorem cube_lower [AddGroup Y] [Nonempty J] (e : J ↪ I) (o : J ↪ Y)
+    {ε : ℝ} (h : GlobalBound (fun i (x : I → Y) => x i) ε) :
+    1 - 1 / (Fintype.card J : ℝ) ≤ ε := by
+  let shift : I → Y := Function.extend e o (fun _ => 0)
+  have he (j : J) : shift (e j) = o j := e.injective.extend_apply o _ j
+  apply sparse_agreement_bound (fun i (x : I → Y) => x i) e (fun y _ => y)
+    (fun y i => shift i + y) _ _ _ h
+  · intro j; exact ⟨Equiv.refl _, fun _ => rfl⟩
+  · intro j; exact ⟨Equiv.addLeft (shift (e j)), fun _ => rfl⟩
+  · intro y z i j hi hj
+    change y = shift (e i) + z at hi
+    change y = shift (e j) + z at hj
+    rw [he] at hi hj
+    exact o.injective (add_right_cancel (hi.symm.trans hj))
+
+theorem cube_price [AddGroup Y] [Nonempty I] (ε : ℝ) :
+    GlobalBound (fun i (x : I → Y) => x i) ε ↔
+      1 - 1 / ((min (Fintype.card I) (Fintype.card Y) : ℕ) : ℝ) ≤ ε := by
+  constructor
+  · intro h
+    obtain ⟨e⟩ := Function.Embedding.nonempty_of_card_le
+      (show Fintype.card (Fin (min (Fintype.card I) (Fintype.card Y))) ≤ Fintype.card I by
+        rw [Fintype.card_fin]; exact min_le_left _ _)
+    obtain ⟨o⟩ := Function.Embedding.nonempty_of_card_le
+      (show Fintype.card (Fin (min (Fintype.card I) (Fintype.card Y))) ≤ Fintype.card Y by
+        rw [Fintype.card_fin]; exact min_le_right _ _)
+    simpa only [Fintype.card_fin] using cube_lower e o h
+  · intro h p q hp hq
+    let F := fun i (x : I → Y) => x i
+    rcases le_total (Fintype.card I) (Fintype.card Y) with hle|hle
+    · rw [min_eq_left hle] at h
+      obtain ⟨w,hw,hg⟩ := report_count_bound F p q hp hq
+      exact ⟨w,hw,fun i => (hg i).trans h⟩
+    · rw [min_eq_right hle] at h
+      obtain ⟨w,hw,hg⟩ := alphabet_bound F p q hp hq
+      exact ⟨w,hw,fun i => (hg i).trans h⟩
+
+theorem boolean_cube_price (d : ℕ) (hd : 2 ≤ d) (ε : ℝ) :
+    GlobalBound (fun i (x : Fin d → Fin 2) => x i) ε ↔ 1 / 2 ≤ ε := by
+  let _ : NeZero d := ⟨by omega⟩
+  rw [cube_price, Fintype.card_fin, Fintype.card_fin, min_eq_right hd]
+  norm_num
+
 #print axioms report_optimum
 #print axioms alphabet_bound
 #print axioms global_duality
 #print axioms report_count_bound
+#print axioms sparse_agreement_bound
+#print axioms cube_lower
+#print axioms cube_price
+#print axioms boolean_cube_price
 end
 end FiniteReporting
