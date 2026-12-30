@@ -1948,6 +1948,178 @@ theorem repeated_distance (m : ℕ) [NeZero m] :
   · intro i _ hi
     simp [rowCost,changed,repeated,hi]
 
+
+/-! ### No dimension-free stability, even for distinct perfect matchings -/
+
+section Capacity
+omit [Fintype Y] [DecidableEq I]
+
+/-- A state with only k possible partners must change partners in at least n-k rows. -/
+theorem partner_capacity {F G : I → X → Y} (hG : Latin G)
+    (hf : ∀ i x, (fiber (F i) (F i x)).card = 2)
+    {D : Type*} [Fintype D] (key : I → X → D)
+    (same : ∀ i j x, key i x = key j x → ∀ y, F i y = F i x ↔ F j y = F j x) :
+    Fintype.card X * (Fintype.card I - Fintype.card D) ≤ edits F G := by
+  classical
+  have localCost (x : X) :
+      (Fintype.card I - Fintype.card D) * 2 ≤ ∑ i, (changed (F i) (G i) x).card := by
+    let S := univ.filter fun i => ∀ y, F i y = F i x ↔ G i y = G i x
+    have inj : Set.InjOn (fun i => key i x) (S : Set I) := by
+      intro i hi j hj e
+      obtain ⟨y,ne,hy⟩ := two_cell x (hf i x)
+      have h := (hy y).mpr (Or.inr rfl)
+      exact hG.unique i j ne (((mem_filter.mp hi).2 y).mp h)
+        (((mem_filter.mp hj).2 y).mp ((same i j x e y).mp h))
+    have hs : S.card ≤ Fintype.card D := by
+      rw [← card_image_of_injOn inj]
+      exact card_le_univ _
+    calc
+      _ ≤ (univ \ S).card * 2 := by
+        rw [card_sdiff_of_subset (subset_univ _),card_univ]
+        omega
+      _ = ∑ _i ∈ univ \ S, 2 := by simp
+      _ ≤ ∑ i ∈ univ \ S, (changed (F i) (G i) x).card := by
+        apply sum_le_sum
+        intro i hi
+        rw [mismatch _ _ _ (hf i x) (hG.cell i x)]
+        split
+        next he => exact ((mem_sdiff.mp hi).2 (mem_filter.mpr ⟨mem_univ _,he⟩)).elim
+        next => exact le_rfl
+      _ ≤ _ := sum_le_sum_of_subset_of_nonneg (subset_univ _) (fun _ _ _ => Nat.zero_le _)
+  have h := sum_le_sum (s := univ) fun x _ => localCost x
+  rw [sum_const,card_univ,nsmul_eq_mul,← mul_assoc,sum_comm] at h
+  unfold edits rowCost
+  omega
+
+theorem matching_diameter (F G : I → X → Y)
+    (hf : ∀ i x, (fiber (F i) (F i x)).card = 2) (hg : Latin G) :
+    edits F G ≤ Fintype.card I * Fintype.card X := by
+  have h := sum_le_sum (s := univ) fun i _ => matching_upper _ _ (hf i) (hg.cell i)
+  rw [sum_const,card_univ,nsmul_eq_mul,← mul_assoc] at h
+  unfold edits
+  omega
+
+end Capacity
+
+namespace Blocks
+
+variable {k m : ℕ} [NeZero k] [NeZero m]
+
+abbrev Index (k m : ℕ) := Fin k × Fin m
+abbrev State (k m : ℕ) := Bool × Index k m
+
+def shift (i : Index k m) (b : Fin m) : Fin k :=
+  if b ≠ 0 ∧ i.2 = b then i.1 + 1 else i.1
+
+def family (i : Index k m) (x : State k m) : Index k m :=
+  (if x.1 then shift i x.2.2 + x.2.1 else x.2.1, x.2.2)
+
+def target (i : Index k m) (x : State k m) : Index k m :=
+  if x.1 then i + x.2 else x.2
+
+theorem target_latin : Latin (@target k m _ _) := by
+  refine ⟨fun a => (true,a),fun b => (false,b),fun i a => i+a,?_,?_,?_,?_,?_,?_,?_⟩
+  · exact fun _ _ e => congrArg Prod.snd e
+  · exact fun _ _ e => congrArg Prod.snd e
+  · simp
+  · rintro ⟨b,x⟩
+    cases b <;> simp
+  · exact fun i => (Equiv.addLeft i).bijective
+  · exact fun a => (Equiv.addRight a).bijective
+  · simp [target]
+
+theorem distinct [Nontrivial (Fin k)] (i j : Index k m)
+    (h : ∀ x y, family i x = family i y ↔ family j x = family j y) : i = j := by
+  have eq (b : Fin m) : shift i b = shift j b := by
+    have he := (h (true,(0,b)) (false,(shift i b,b))).mp (by simp [family])
+    simpa [family] using he.symm
+  have first : i.1 = j.1 := by simpa [shift] using eq 0
+  apply Prod.ext first
+  by_contra ne
+  by_cases hi : i.2 = 0
+  · have hj : j.2 ≠ 0 := fun e => ne (hi.trans e.symm)
+    have hh := eq j.2
+    simp [shift,hj,ne,first] at hh
+  · have hh := eq i.2
+    simp [shift,hi,ne.symm,first] at hh
+
+private theorem cell_eq (i : Index k m) (x y : State k m) :
+    family i y = family i x ↔
+      target (shift i x.2.2,0) y = target (shift i x.2.2,0) x := by
+  rcases x with ⟨a,u,b⟩
+  rcases y with ⟨c,v,d⟩
+  cases a <;> cases c <;> by_cases e : d = b <;> simp [target,family,Prod.ext_iff,e]
+
+theorem perfect (i : Index k m) (x : State k m) :
+    (fiber (family i) (family i x)).card = 2 := by
+  have e : fiber (family i) (family i x) =
+      fiber (target (shift i x.2.2,0)) (target (shift i x.2.2,0) x) := by
+    ext y
+    simp [fiber,cell_eq i x y]
+  rw [e]
+  exact target_latin.cell _ _
+
+theorem lower (G : Index k m → State k m → Index k m) (hg : Latin G) :
+    2 * (k*m) * (k*m-k) ≤ edits family G := by
+  have h := partner_capacity hg perfect (fun i x => shift i x.2.2) (by
+    intro i j x e y
+    rw [cell_eq i x y,cell_eq j x y,e])
+  simpa [State,Index] using h
+
+theorem exact_edits :
+    edits (@family k m _ _) target = 2 * (k*m) * (k*m-k) := by
+  refine le_antisymm ?_ (lower _ target_latin)
+  let S : Finset (Index k m) := univ.image (fun a : Fin k => (a,0))
+  have hs : S.card = k := by
+    unfold S
+    rw [card_image_of_injective _ (fun _ _ h => congrArg Prod.fst h)]
+    simp
+  have same (i : Index k m) (hi : i ∈ S) : family i = target i := by
+    obtain ⟨a,_,rfl⟩ := mem_image.mp hi
+    funext x
+    rcases x with ⟨b,u,v⟩
+    cases b <;> simp [family,target,shift,Prod.ext_iff]
+  have hu : (∑ i : Index k m, rowCost (family i) (target i)) ≤
+      (k*m-k) * (2 * (k*m) * 2) := by
+    rw [← sum_sdiff (subset_univ S)]
+    have hz : ∑ i ∈ S, rowCost (family i) (target i) = 0 := by
+      apply sum_eq_zero
+      intro i hi
+      rw [same i hi]
+      simp [rowCost,changed]
+    rw [hz,add_zero]
+    have h := sum_le_sum (s := univ \ S) fun i _ =>
+      matching_upper _ _ (perfect i) (target_latin.cell i)
+    rw [sum_const,card_sdiff_of_subset (subset_univ S),hs,nsmul_eq_mul] at h
+    simpa [Index,State] using h
+  rw [show (k*m-k) * (2 * (k*m) * 2) = 2 * (k*m) * (k*m-k) * 2 by ring] at hu
+  unfold edits
+  omega
+
+
+theorem price_lower : 1 - 1 / (k : ℝ) ≤ (price (@family k m _ _) : ℝ) := by
+  have hg := ((price_iff (@family k m _ _) _).mp le_rfl).2
+  suffices h : 1 - 1 / (Fintype.card (Fin k) : ℝ) ≤ price (@family k m _ _) by simpa using h
+  apply sparse_agreement_bound (@family k m _ _) (fun i : Fin k => (i,0))
+    (fun y => (false,y)) (fun y => (true,y)) _ _ _ hg
+  · intro i; exact ⟨Equiv.refl _,fun _ => rfl⟩
+  · intro i
+    refine ⟨Equiv.addLeft (i,0),?_⟩
+    rintro ⟨a,b⟩
+    simp [family,shift,Prod.ext_iff]
+  · intro y z i j hi hj
+    have eq := congrArg Prod.fst (hi.symm.trans hj)
+    simpa [family,shift] using eq
+end Blocks
+
+#print axioms partner_capacity
+#print axioms matching_diameter
+#print axioms Blocks.target_latin
+#print axioms Blocks.distinct
+#print axioms Blocks.perfect
+#print axioms Blocks.lower
+#print axioms Blocks.exact_edits
+#print axioms Blocks.price_lower
 #print axioms Latin.cell
 #print axioms constant_cost
 #print axioms damaged_price
