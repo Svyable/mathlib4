@@ -7,6 +7,8 @@ import Mathlib.Dynamics.PeriodicPts.Defs
 import Mathlib.SetTheory.Cardinal.Finite
 import Mathlib.Data.Fintype.Option
 
+import Mathlib.Data.Fintype.Perm
+
 open Finset
 namespace Equiv.Perm
 variable {α : Type*} [Fintype α] (S : Finset α)
@@ -155,4 +157,196 @@ theorem spectrum_card :
 #print axioms spectrum_card
 #print axioms period_client
 #print axioms period_sets
+end Equiv.Perm
+
+namespace Equiv.Perm
+variable {α : Type*} [Fintype α] (S : Finset α)
+
+private abbrev Slots (d : S → ℕ) := Σ x : S, Fin (d x + 1)
+
+private def nextSlot (σ : Perm S) (d : S → ℕ) (b : Slots S d) : Slots S d :=
+  if h : b.2.val < d b.1 then ⟨b.1, ⟨b.2.val + 1, Nat.succ_lt_succ h⟩⟩
+  else ⟨σ b.1, 0⟩
+
+omit [Fintype α] in
+private theorem next_surj (σ : Perm S) (d : S → ℕ) :
+    Function.Surjective (nextSlot S σ d) := by
+  rintro ⟨x, ⟨_ | k, hk⟩⟩
+  · refine ⟨⟨σ.symm x, Fin.last _⟩, ?_⟩
+    simp [nextSlot]
+  · refine ⟨⟨x, ⟨k, by omega⟩⟩, ?_⟩
+    simp [nextSlot, show k < d x by omega]
+
+private def pathAt (d : S → ℕ) (p : Perm α) (b : Slots S d) : α :=
+  (p ^ b.2.val) b.1.val
+
+private theorem path_inj (p : Perm α) (t : S → ℕ) (ht : p.firstReturnTime S = t) :
+    Function.Injective (fun b : Σ x : S, Fin (t x) => (p ^ b.2.val) b.1.val) := by
+  subst t
+  exact Subtype.val_injective.comp (p.returnSegmentEquiv S).injective
+
+private theorem path_step (σ : Perm S) (d : S → ℕ) (p : Perm α)
+    (ht : p.firstReturnTime S = fun x => d x + 1) (hp : p.firstReturnPerm S = σ)
+    (b : Slots S d) : p (pathAt S d p b) = pathAt S d p (nextSlot S σ d b) := by
+  rcases b with ⟨x, i⟩
+  have he : (p ^ p.firstReturnTime S x) x.val = (σ x).val :=
+    congrArg Subtype.val (congrFun hp x)
+  rw [ht] at he
+  by_cases hi : i.val < d x
+  · simp [nextSlot, hi, pathAt, pow_succ', mul_apply]
+  · have hlast : i.val = d x := by omega
+    simp [nextSlot, hi, pathAt, hlast, ← he, pow_succ', mul_apply]
+
+private theorem path_read (σ : Perm S) (d : S → ℕ) (p : Perm α)
+    (f : Slots S d → α) (hf : Function.Injective f)
+    (hz : ∀ x : S, f ⟨x, 0⟩ = x.val)
+    (hs : ∀ b, p (f b) = f (nextSlot S σ d b)) :
+    (p.firstReturnTime S = fun x => d x + 1) ∧ p.firstReturnPerm S = σ ∧
+      pathAt S d p = f := by
+  have walk (x : S) (k : ℕ) (hk : k ≤ d x) :
+      (p ^ k) x.val = f ⟨x, ⟨k, Nat.lt_succ_of_le hk⟩⟩ := by
+    induction k with
+    | zero => rw [pow_zero, one_apply]; exact (hz x).symm
+    | succ k ih =>
+      rw [pow_succ', mul_apply, ih (by omega), hs]
+      simp [nextSlot, show k < d x from hk]
+  have back (x : S) : (p ^ (d x + 1)) x.val = (σ x).val := by
+    rw [pow_succ', mul_apply, walk x _ le_rfl, hs]
+    simp [nextSlot, hz]
+  have ht (x : S) : p.firstReturnTime S x = d x + 1 := by
+    refine le_antisymm (p.firstReturnTime_le S x (Nat.succ_pos _) ?_) ?_
+    · rw [back]; exact (σ x).property
+    by_contra! h
+    have hm := p.firstReturnTime_mem S x
+    rw [walk x _ (Nat.le_of_lt_succ h)] at hm
+    let y : S := ⟨_, hm⟩
+    have he : (⟨x, ⟨p.firstReturnTime S x, h⟩⟩ : Slots S d) = ⟨y, 0⟩ := hf (hz y).symm
+    exact (p.firstReturnTime_pos S x).ne' (congrArg (fun b : Slots S d => b.2.val) he)
+  refine ⟨funext ht, ?_, ?_⟩
+  · apply Equiv.ext
+    intro x
+    apply Subtype.ext
+    change (p ^ p.firstReturnTime S x) x.val = (σ x).val
+    rw [ht, back]
+  · funext b
+    exact walk b.1 b.2.val (Nat.le_of_lt_succ b.2.isLt)
+
+/-- Replacing the arrows on the occupied slots turns a realization into a
+permutation fixing every label. The same choice of extension undoes this operation. -/
+private theorem count_paths (σ : Perm S) (d : S → ℕ)
+    (h : ∑ x, (d x + 1) ≤ Fintype.card α) :
+    Nat.card {p : Perm α // (p.firstReturnTime S = fun x => d x + 1) ∧
+      p.firstReturnPerm S = σ} = Nat.factorial (Fintype.card α - S.card) := by
+  classical
+  let B := Slots S d
+  have hc : Fintype.card B ≤ Fintype.card α := by
+    simpa [B, Slots, Fintype.card_sigma] using h
+  obtain ⟨i⟩ := Function.Embedding.nonempty_of_card_le hc
+  let z : S → B := fun x => ⟨x, 0⟩
+  have hz : Function.Injective z := fun _ _ e => congrArg Sigma.fst e
+  obtain ⟨u, hu⟩ := exists_extending_pair (fun x => i (z x)) (fun x : S => x.val)
+    (i.injective.comp hz) Subtype.val_injective
+  let j : B → α := fun b => u (i b)
+  have hj : Function.Injective j := u.injective.comp i.injective
+  let r := nextSlot S σ d
+  have hr : Function.Surjective r := next_surj S σ d
+  have hi : Function.Injective r := Finite.injective_iff_surjective.mpr hr
+  have extend (f : B → α) : ∃ e : Perm α, Function.Injective f → ∀ b, e (j (r b)) = f b := by
+    by_cases hf : Function.Injective f
+    · obtain ⟨e, he⟩ := exists_extending_pair (fun b => j (r b)) f (hj.comp hi) hf
+      exact ⟨e, fun _ => he⟩
+    · exact ⟨1, fun h' => (hf h').elim⟩
+  choose e he using extend
+  let A := {p : Perm α // (p.firstReturnTime S = fun x => d x + 1) ∧
+    p.firstReturnPerm S = σ}
+  let F := permsOfFinset (Sᶜ)
+  let g : A → Perm α := fun p => p.val * e (pathAt S d p.val)
+  have read (p : A) (b : B) : g p (j b) = pathAt S d p.val b := by
+    obtain ⟨a, rfl⟩ := hr b
+    have hf : Function.Injective (pathAt S d p.val) :=
+      path_inj S p.val _ p.property.1
+    change p.val (e (pathAt S d p.val) (j (r a))) = _
+    rw [he _ hf, path_step S σ d p.val p.property.1 p.property.2]
+  have lands (p : A) : g p ∈ F := by
+    apply mem_perms_of_finset_iff.mpr
+    intro x hx
+    apply Finset.mem_compl.mpr
+    intro hxs
+    let y : S := ⟨x, hxs⟩
+    apply hx
+    calc
+      g p x = g p (j (z y)) := congrArg (g p) (hu y).symm
+      _ = _ := by rw [read]; simp [pathAt, z, y]
+  let G : A → F := fun p => ⟨g p, lands p⟩
+  have inj : Function.Injective G := by
+    intro p q hpq
+    have hg : g p = g q := congrArg Subtype.val hpq
+    have heq : pathAt S d p.val = pathAt S d q.val := by
+      funext b
+      rw [← read, ← read, hg]
+    unfold g at hg
+    rw [heq] at hg
+    exact Subtype.ext (mul_right_cancel hg)
+  have surj : Function.Surjective G := by
+    rintro ⟨q, hq⟩
+    let f : B → α := fun b => q (j b)
+    have hf : Function.Injective f := q.injective.comp hj
+    have hzero (x : S) : f ⟨x, 0⟩ = x.val := by
+      change q (j (z x)) = _
+      have hx : j (z x) = x.val := hu x
+      rw [hx]
+      by_contra hn
+      exact (Finset.mem_compl.mp (mem_perms_of_finset_iff.mp hq hn)) x.property
+    let p := q * (e f)⁻¹
+    have step (b : B) : p (f b) = f (r b) := by
+      change q ((e f)⁻¹ (f b)) = q (j (r b))
+      rw [← he f hf b, inv_apply_self]
+    obtain ⟨ht, hp, hpath⟩ := path_read S σ d p f hf hzero step
+    refine ⟨⟨p, ht, hp⟩, Subtype.ext ?_⟩
+    change p * e (pathAt S d p) = q
+    rw [hpath]
+    simp [p]
+  change Nat.card A = _
+  rw [Nat.card_congr (Equiv.ofBijective G ⟨inj, surj⟩), Nat.card_eq_fintype_card,
+    Fintype.card_coe, show F = permsOfFinset Sᶜ from rfl, card_perms_of_finset,
+    Finset.card_compl]
+
+/-- Each feasible labelled profile and each prescribed return permutation
+have exactly as many lifts as there are permutations of the unmarked points. -/
+theorem joint_card (σ : Perm S) (t : S → ℕ) :
+    Nat.card {p : Perm α // p.firstReturnTime S = t ∧ p.firstReturnPerm S = σ} =
+      if (∀ x, 0 < t x) ∧ ∑ x, t x ≤ Fintype.card α then
+        Nat.factorial (Fintype.card α - S.card) else 0 := by
+  classical
+  split
+  · rename_i h
+    let d := fun x => t x - 1
+    have hd : (fun x => d x + 1) = t := funext fun x => Nat.sub_add_cancel (h.1 x)
+    have hh : ∑ x, (d x + 1) ≤ Fintype.card α := by
+      simpa only [show ∀ x, d x + 1 = t x from fun x => congrFun hd x] using h.2
+    have hc := count_paths S σ d hh
+    rw [hd] at hc
+    exact hc
+  · rename_i h
+    letI : IsEmpty {p : Perm α // p.firstReturnTime S = t ∧ p.firstReturnPerm S = σ} :=
+      ⟨fun p => h ((realizable_iff S t).mp ⟨p.val, p.property.1⟩)⟩
+    exact Nat.card_of_isEmpty
+
+theorem joint_realizable_iff (σ : Perm S) (t : S → ℕ) :
+    (∃ p : Perm α, p.firstReturnTime S = t ∧ p.firstReturnPerm S = σ) ↔
+      (∀ x, 0 < t x) ∧ ∑ x, t x ≤ Fintype.card α := by
+  classical
+  constructor
+  · rintro ⟨p, ht, _⟩
+    exact (realizable_iff S t).mp ⟨p, ht⟩
+  · intro h
+    have hc := joint_card S σ t
+    rw [if_pos h] at hc
+    have hn := Nat.card_pos_iff.mp (hc.symm ▸ Nat.factorial_pos (Fintype.card α - S.card) :
+      0 < Nat.card {p : Perm α // p.firstReturnTime S = t ∧ p.firstReturnPerm S = σ})
+    obtain ⟨p⟩ := hn.1
+    exact ⟨p.val, p.property⟩
+
+#print axioms joint_card
+#print axioms joint_realizable_iff
 end Equiv.Perm
