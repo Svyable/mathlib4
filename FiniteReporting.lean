@@ -1362,7 +1362,7 @@ theorem sparse_agreement_bound [Nonempty Y] [Nonempty J]
 
 /-- On the full product space a cyclic shift realizes the lower bound
 for every cardinal that embeds into both the alphabet and the index set. -/
-theorem cube_lower [AddGroup Y] [Nonempty J] (e : J ↪ I) (o : J ↪ Y)
+theorem cube_lower [DecidableEq I] [AddGroup Y] [Nonempty J] (e : J ↪ I) (o : J ↪ Y)
     {ε : ℝ} (h : GlobalBound (fun i (x : I → Y) => x i) ε) :
     1 - 1 / (Fintype.card J : ℝ) ≤ ε := by
   let shift : I → Y := Function.extend e o (fun _ => 0)
@@ -1377,7 +1377,7 @@ theorem cube_lower [AddGroup Y] [Nonempty J] (e : J ↪ I) (o : J ↪ Y)
     rw [he] at hi hj
     exact o.injective (add_right_cancel (hi.symm.trans hj))
 
-theorem cube_price [AddGroup Y] [Nonempty I] (ε : ℝ) :
+theorem cube_price [DecidableEq I] [AddGroup Y] [Nonempty I] (ε : ℝ) :
     GlobalBound (fun i (x : I → Y) => x i) ε ↔
       1 - 1 / ((min (Fintype.card I) (Fintype.card Y) : ℕ) : ℝ) ≤ ε := by
   constructor
@@ -1407,26 +1407,47 @@ theorem boolean_cube_price (d : ℕ) (hd : 2 ≤ d) (ε : ℝ) :
   have h := cube_price (I := Fin d) (Y := Fin 2) ε
   rw [Fintype.card_fin, Fintype.card_fin, min_eq_right hd] at h
   norm_num at h
-  convert! h using 1
+  exact h
 
 
 private theorem matrix_test {Ω : Type*} [Fintype Ω] (A : Ω → I → ℝ)
     (test : ∀ l : I → ℝ, (∀ i, 0 ≤ l i) → ∃ x, ∑ i, l i * A x i ≤ 0) :
     ∃ w : Ω → ℝ, Law w ∧ ∀ i, ∑ x, w x * A x i ≤ 0 := by
   let g := fun (w : Ω → ℝ) i => ∑ x, w x * A x i
-  let T := g '' stdSimplex ℝ Ω
-  have hk : IsCompact T := (isCompact_stdSimplex ℝ Ω).image (show Continuous g by
+  let K := {w : Ω → ℝ | Law w}
+  have compact : IsCompact K := by
+    have cl : IsClosed K := by
+      unfold K Law
+      simp only [Set.ofPred_and, Set.ofPred_forall]
+      exact IsClosed.inter (isClosed_iInter fun _ => isClosed_le continuous_const (by fun_prop))
+        (isClosed_eq (by fun_prop) continuous_const)
+    apply (isCompact_Icc (a := (0 : Ω → ℝ)) (b := fun _ => (1 : ℝ))).of_isClosed_subset cl
+    intro w hw
+    refine ⟨hw.1, fun x => ?_⟩
+    exact (single_le_sum (fun y _ => hw.1 y) (mem_univ x)).trans_eq hw.2
+  have convex : Convex ℝ K := by
+    intro w hw z hz a b ha hb hab
+    refine ⟨fun x => add_nonneg (mul_nonneg ha (hw.1 x)) (mul_nonneg hb (hz.1 x)), ?_⟩
+    simp only [Pi.add_apply, Pi.smul_apply, smul_eq_mul, sum_add_distrib, ← mul_sum,
+      hw.2, hz.2, mul_one, hab]
+  let T := g '' K
+  have hk : IsCompact T := compact.image (show Continuous g by
     unfold g; fun_prop)
   have hc : Convex ℝ T := by
     rintro _ ⟨w,hw,rfl⟩ _ ⟨z,hz,rfl⟩ a b ha hb hab
-    refine ⟨_, convex_stdSimplex ℝ Ω hw hz ha hb hab, ?_⟩
+    refine ⟨_, convex hw hz ha hb hab, ?_⟩
     ext i
     simp only [g,Pi.add_apply,Pi.smul_apply,smul_eq_mul,add_mul,mul_assoc,
       sum_add_distrib,← mul_sum]
   have h : ∀ l : I → ℝ, (∀ i, 0 ≤ l i) → ∃ z ∈ T, ∑ i, l i * z i ≤ (∑ i, l i) * 0 := by
     intro l hl
     obtain ⟨x,hx⟩ := test l hl
-    refine ⟨_,⟨_,single_mem_stdSimplex ℝ x,rfl⟩,?_⟩
+    have hx' : (Pi.single x (1 : ℝ)) ∈ K := by
+      constructor
+      · intro y
+        by_cases h : y = x <;> simp [h]
+      · simp [Pi.single_apply]
+    refine ⟨_,⟨_,hx',rfl⟩,?_⟩
     have he (i : I) : g (Pi.single x 1) i = A x i := by
       unfold g
       rw [sum_eq_single_of_mem x (mem_univ _)]
@@ -1485,6 +1506,101 @@ private theorem weighted_lift (F : I → X → Y) {p q : X → ℝ} (hp : Law p)
       simp_rw [mul_left_comm (z _) (l i), ← mul_sum]
       exact congrArg (fun s => l i * s) (avg_loss (F i) p q z hz)
 
+
+/-- A complete dual certificate. A violation needs only nonnegative report
+weights and two real potentials, checked pointwise on pairs of states. -/
+theorem potential_duality (F : I → X → Y) {p q : X → ℝ} (hp : Law p) (hq : Law q) (ε : ℝ) :
+    Within F p q ε ↔
+    ∀ (l : I → ℝ) (u v : X → ℝ), (∀ i, 0 ≤ l i) →
+      (∀ x y, u x + v y ≤ weightedCost F p q l x y) →
+      (∑ x, p x * u x) + (∑ y, q y * v y) ≤ (∑ i, l i) * ε := by
+  constructor
+  · intro h l u v hl huv
+    obtain ⟨w,hw,hw'⟩ := (global_duality F p q ε).mp h l hl
+    exact (weighted_lift F hp hw l u v huv).trans hw'
+  · intro H
+    let A : X × X → I ⊕ X ⊕ X → ℝ := fun z => Sum.elim
+      (fun i => pairLoss (F i) p q z.1 z.2 - ε)
+      (Sum.elim (fun x => (if x = z.1 then 1 else 0) - p x)
+        (fun y => (if y = z.2 then 1 else 0) - q y))
+    have test (r : I ⊕ X ⊕ X → ℝ) (hr : ∀ i, 0 ≤ r i) :
+        ∃ z, ∑ i, r i * A z i ≤ 0 := by
+      let l := fun i => r (.inl i)
+      let a := fun x => r (.inr (.inl x))
+      let b := fun y => r (.inr (.inr y))
+      let c := ∑ x, p x * a x
+      let d := ∑ y, q y * b y
+      let t := (∑ i, l i) * ε
+      let cost := fun z : X × X => weightedCost F p q l z.1 z.2 + a z.1 + b z.2
+      have nn : Nonempty X := by
+        by_contra! he
+        have h := hp.2
+        simp at h
+      obtain ⟨z,_,hz⟩ := exists_min_image univ cost univ_nonempty
+      have bound (x y : X) : (cost z - a x) + (-b y) ≤ weightedCost F p q l x y := by
+        have h : cost z ≤ weightedCost F p q l x y + a x + b y := hz (x,y) (mem_univ _)
+        linarith
+      have hh := H l (fun x => cost z - a x) (fun y => -b y) (fun i => hr _) bound
+      simp only [mul_sub,sum_sub_distrib,← sum_mul,hp.2,one_mul,mul_neg,sum_neg_distrib] at hh
+      change cost z - c + -d ≤ t at hh
+      refine ⟨z,?_⟩
+      rw [Fintype.sum_sum_type, Fintype.sum_sum_type]
+      change (∑ i, l i * (pairLoss (F i) p q z.1 z.2 - ε)) +
+        ((∑ x, a x * ((if x = z.1 then 1 else 0) - p x)) +
+         (∑ y, b y * ((if y = z.2 then 1 else 0) - q y))) ≤ 0
+      simp only [mul_sub, sum_sub_distrib, ← sum_mul, mul_ite, mul_one, mul_zero,
+        sum_ite_eq', mem_univ, ite_true]
+      have ca : ∑ x, a x * p x = c := sum_congr rfl fun _ _ => mul_comm _ _
+      have db : ∑ y, b y * q y = d := sum_congr rfl fun _ _ => mul_comm _ _
+      rw [ca,db]
+      unfold cost weightedCost t at hh
+      linarith
+    obtain ⟨w,hw,hs⟩ := matrix_test A test
+    let z := fun x y => w (x,y)
+    have rows : ∑ x, ∑ y, z x y = 1 := by
+      simpa only [Fintype.sum_prod_type,z] using hw.2
+    have row (x : X) : ∑ y, z x y ≤ p x := by
+      have e := hs (.inr (.inl x))
+      change (∑ v : X × X, w v * ((if x = v.1 then 1 else 0) - p x)) ≤ 0 at e
+      rw [show (∑ v : X × X, w v * ((if x = v.1 then 1 else 0) - p x)) =
+        (∑ y, z x y) - p x by
+          simp only [mul_sub,sum_sub_distrib,← sum_mul,hw.2,one_mul]
+          rw [Fintype.sum_prod_type]
+          rw [sum_comm]
+          simp [mul_ite,z]] at e
+      exact sub_nonpos.mp e
+    have col (y : X) : ∑ x, z x y ≤ q y := by
+      have e := hs (.inr (.inr y))
+      change (∑ v : X × X, w v * ((if y = v.2 then 1 else 0) - q y)) ≤ 0 at e
+      simp only [mul_sub,sum_sub_distrib,← sum_mul,hw.2,one_mul] at e
+      rw [Fintype.sum_prod_type] at e
+      simpa [mul_ite,z] using e
+    have cols : ∑ y, ∑ x, z x y = 1 := by rw [sum_comm]; exact rows
+    refine ⟨z,⟨fun i j => hw.1 (i,j),law_order rows hp.2 row,law_order cols hq.2 col⟩,?_⟩
+    intro i
+    have he := hs (.inl i)
+    change (∑ v : X × X, w v * (pairLoss (F i) p q v.1 v.2 - ε)) ≤ 0 at he
+    simp only [mul_sub,sum_sub_distrib,← sum_mul,hw.2,one_mul] at he
+    rw [avg_loss _ _ _ w hw] at he
+    exact sub_nonpos.mp he
+
+
+/-- The first strict global versus pairwise separation occurs on the
+ternary three-cube. Every pair costs at most half, the triple costs 2/3. -/
+theorem ternary_separation :
+    (∀ i j : Fin 3, GlobalBound
+      (fun k : Bool => fun x : Fin 3 → Fin 3 => x (if k then i else j)) (1/2)) ∧
+    (∀ ε : ℝ, GlobalBound (fun i (x : Fin 3 → Fin 3) => x i) ε ↔ 2/3 ≤ ε) := by
+  constructor
+  · intro i j
+    have h := report_count_bound (fun k : Bool => fun x : Fin 3 → Fin 3 => x (if k then i else j))
+    norm_num at h
+    exact h
+  · intro ε
+    have h := cube_price (I := Fin 3) (Y := Fin 3) ε
+    norm_num at h
+    exact h
+
 #print axioms report_optimum
 #print axioms alphabet_bound
 #print axioms global_duality
@@ -1493,5 +1609,7 @@ private theorem weighted_lift (F : I → X → Y) {p q : X → ℝ} (hp : Law p)
 #print axioms cube_lower
 #print axioms cube_price
 #print axioms boolean_cube_price
+#print axioms potential_duality
+#print axioms ternary_separation
 end
 end FiniteReporting
