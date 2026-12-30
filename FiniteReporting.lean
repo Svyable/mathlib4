@@ -1,6 +1,7 @@
 import Mathlib.Analysis.LocallyConvex.Separation
 import Mathlib.Algebra.Group.Fin.Basic
 import Mathlib.Tactic.LinearCombination
+import Mathlib.Analysis.Convex.StdSimplex
 import Mathlib.Algebra.Order.BigOperators.GroupWithZero.Finset
 import Mathlib.Topology.Algebra.Ring.Real
 import Mathlib.Topology.Order.Compact
@@ -1338,9 +1339,8 @@ theorem sparse_agreement_bound [Nonempty Y] [Nonempty J]
     by_cases hit : ∃ i, F (e i) (u s) = F (e i) (v t)
     · obtain ⟨i,hi⟩ := hit
       rw [sum_eq_single_of_mem i (mem_univ _), ite_eq_left hi]
-      · exact le_rfl
-      · intro j _ hji
-        exact ite_eq_right fun hj => hji (hs s t j i hj hi)
+      intro j _ hji
+      exact ite_eq_right fun hj => hji (hs s t j i hj hi)
     · push Not at hit
       simp [hit,hz.le]
   have total : ∑ i, agreement (F (e i)) w ≤ 1 := by
@@ -1388,6 +1388,8 @@ theorem cube_price [AddGroup Y] [Nonempty I] (ε : ℝ) :
     obtain ⟨o⟩ := Function.Embedding.nonempty_of_card_le
       (show Fintype.card (Fin (min (Fintype.card I) (Fintype.card Y))) ≤ Fintype.card Y by
         rw [Fintype.card_fin]; exact min_le_right _ _)
+    let _ : Nonempty (Fin (min (Fintype.card I) (Fintype.card Y))) :=
+      ⟨⟨0,lt_min Fintype.card_pos Fintype.card_pos⟩⟩
     simpa only [Fintype.card_fin] using cube_lower e o h
   · intro h p q hp hq
     let F := fun i (x : I → Y) => x i
@@ -1402,8 +1404,86 @@ theorem cube_price [AddGroup Y] [Nonempty I] (ε : ℝ) :
 theorem boolean_cube_price (d : ℕ) (hd : 2 ≤ d) (ε : ℝ) :
     GlobalBound (fun i (x : Fin d → Fin 2) => x i) ε ↔ 1 / 2 ≤ ε := by
   let _ : NeZero d := ⟨by omega⟩
-  rw [cube_price, Fintype.card_fin, Fintype.card_fin, min_eq_right hd]
-  norm_num
+  have h := cube_price (I := Fin d) (Y := Fin 2) ε
+  rw [Fintype.card_fin, Fintype.card_fin, min_eq_right hd] at h
+  norm_num at h
+  convert! h using 1
+
+
+private theorem matrix_test {Ω : Type*} [Fintype Ω] (A : Ω → I → ℝ)
+    (test : ∀ l : I → ℝ, (∀ i, 0 ≤ l i) → ∃ x, ∑ i, l i * A x i ≤ 0) :
+    ∃ w : Ω → ℝ, Law w ∧ ∀ i, ∑ x, w x * A x i ≤ 0 := by
+  let g := fun (w : Ω → ℝ) i => ∑ x, w x * A x i
+  let T := g '' stdSimplex ℝ Ω
+  have hk : IsCompact T := (isCompact_stdSimplex ℝ Ω).image (show Continuous g by
+    unfold g; fun_prop)
+  have hc : Convex ℝ T := by
+    rintro _ ⟨w,hw,rfl⟩ _ ⟨z,hz,rfl⟩ a b ha hb hab
+    refine ⟨_, convex_stdSimplex ℝ Ω hw hz ha hb hab, ?_⟩
+    ext i
+    simp only [g,Pi.add_apply,Pi.smul_apply,smul_eq_mul,add_mul,mul_assoc,
+      sum_add_distrib,← mul_sum]
+  have h : ∀ l : I → ℝ, (∀ i, 0 ≤ l i) → ∃ z ∈ T, ∑ i, l i * z i ≤ (∑ i, l i) * 0 := by
+    intro l hl
+    obtain ⟨x,hx⟩ := test l hl
+    refine ⟨_,⟨_,single_mem_stdSimplex ℝ x,rfl⟩,?_⟩
+    have he (i : I) : g (Pi.single x 1) i = A x i := by
+      unfold g
+      rw [sum_eq_single_of_mem x (mem_univ _)]
+      · simp
+      · intro y _ hy; simp [hy]
+    simp only [he,mul_zero]
+    exact hx
+  obtain ⟨_,⟨w,hw,rfl⟩,hs⟩ := orthant_test T hc hk 0 h
+  exact ⟨w,hw,hs⟩
+
+private theorem law_order {p q : X → ℝ} (hp : ∑ x, p x = 1) (hq : ∑ x, q x = 1)
+    (h : ∀ x, p x ≤ q x) (x : X) : p x = q x := by
+  by_contra hn
+  have hh := sum_lt_sum (s := univ) (fun i _ => h i)
+    ⟨x,mem_univ _,lt_of_le_of_ne (h x) hn⟩
+  linarith
+
+def pairLoss (f : X → Y) (p q : X → ℝ) (x y : X) :=
+  attainable f p q - if f x = f y then 1 else 0
+
+private theorem avg_loss (f : X → Y) (p q : X → ℝ) (w : X × X → ℝ) (hw : Law w) :
+    (∑ z, w z * pairLoss f p q z.1 z.2) = gap f p q (fun x y => w (x,y)) := by
+  simp only [pairLoss,mul_sub,sum_sub_distrib,← sum_mul,hw.2,one_mul]
+  rw [gap, agreement, Fintype.sum_prod_type]
+  simp [mul_ite]
+
+def weightedCost (F : I → X → Y) (p q : X → ℝ) (l : I → ℝ) (x y : X) :=
+  ∑ i, l i * pairLoss (F i) p q x y
+
+private theorem weighted_lift (F : I → X → Y) {p q : X → ℝ} (hp : Law p)
+    {w : X → X → ℝ} (hw : Transport p q w)
+    (l : I → ℝ) (u v : X → ℝ) (h : ∀ x y, u x + v y ≤ weightedCost F p q l x y) :
+    (∑ x, p x * u x) + (∑ y, q y * v y) ≤ ∑ i, l i * gap (F i) p q w := by
+  let z := fun a : X × X => w a.1 a.2
+  have hz : Law z := by
+    refine ⟨fun a => hw.1 _ _, ?_⟩
+    rw [Fintype.sum_prod_type]
+    simp only [z,hw.2.1,hp.2]
+  calc
+    _ = ∑ a, z a * (u a.1 + v a.2) := by
+      simp_rw [mul_add, sum_add_distrib]
+      rw [Fintype.sum_prod_type,Fintype.sum_prod_type]
+      unfold z
+      congr 1
+      · simp only [← sum_mul, hw.2.1]
+      · conv => rhs; rw [sum_comm]
+        simp only [← sum_mul, hw.2.2]
+    _ ≤ ∑ a, z a * weightedCost F p q l a.1 a.2 :=
+      sum_le_sum fun a _ => mul_le_mul_of_nonneg_left (h _ _) (hz.1 a)
+    _ = _ := by
+      unfold weightedCost
+      simp_rw [mul_sum]
+      rw [sum_comm]
+      apply sum_congr rfl
+      intro i _
+      simp_rw [mul_left_comm (z _) (l i), ← mul_sum]
+      exact congrArg (fun s => l i * s) (avg_loss (F i) p q z hz)
 
 #print axioms report_optimum
 #print axioms alphabet_bound
