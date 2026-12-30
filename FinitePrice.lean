@@ -2738,11 +2738,139 @@ theorem repair_bound (C : Core m) (F : Idx m → Space m → Idx m)
   have h2 := sum_le_sum (s := univ) fun i _ => hu i
   simp only [Space,Idx,Fintype.card_prod,Fintype.card_bool,Fintype.card_option,
     Fintype.card_fin,sum_const,card_univ,nsmul_eq_mul] at h1 h2
+  norm_cast at h2
   unfold edits
   rw [Fintype.sum_option]
   omega
 
 end Prolong
+
+
+namespace Prolong
+open Pinned
+
+variable {m : ℕ} [NeZero m]
+
+def orderRow (i : Fin m) : Fin m :=
+  if m % 2 = 1 ∨ 2*i.val < m then i
+  else if _h : i.val + 1 = m then ⟨m/2,by omega⟩ else ⟨i.val+1,by omega⟩
+
+theorem order_bij : Function.Bijective (@orderRow m) := by
+  apply Finite.injective_iff_bijective.mp
+  intro a b e
+  have he := congrArg Fin.val e
+  unfold orderRow at he
+  apply Fin.ext
+  split_ifs at he <;> omega
+
+def symbol (i : Fin m) : Fin m :=
+  if _e : 2*i.val < m then ⟨2*i.val,by omega⟩ else ⟨2*i.val+1-m-m%2,by omega⟩
+
+theorem symbol_inj : Function.Injective (@symbol m) := by
+  intro a b e
+  have he := congrArg Fin.val e
+  unfold symbol at he
+  apply Fin.ext
+  split_ifs at he <;> omega
+
+def lastIndex (m : ℕ) [NeZero m] : Fin m := ⟨m-1,by have := NeZero.ne m; omega⟩
+
+theorem diagonal (i : Fin m) (h : i ≠ lastIndex m) : orderRow i + i = symbol i := by
+  have hi : i.val + 1 ≠ m := by
+    intro he
+    apply h
+    apply Fin.ext
+    unfold lastIndex
+    simp only
+    omega
+  apply Fin.ext
+  change ((orderRow i).val + i.val) % m = (symbol i).val
+  by_cases e : 2*i.val < m
+  · simp [orderRow,e,symbol]
+    rw [Nat.mod_eq_of_lt (by omega)]
+    omega
+  · have he : m ≤ (orderRow i).val + i.val := by
+      unfold orderRow
+      split_ifs <;> omega
+    rw [Nat.mod_eq_sub_mod he,Nat.mod_eq_of_lt (by omega)]
+    unfold symbol orderRow
+    split_ifs <;> omega
+
+def cyclicCore (m : ℕ) [NeZero m] : Core m where
+  L i a := orderRow i + a
+  rows i := (Equiv.addLeft (orderRow i)).bijective
+  cols a := (Equiv.addRight a).bijective.comp order_bij
+  r := lastIndex m
+  d := symbol
+  inj := symbol_inj
+  diag := diagonal
+
+private theorem relabel {F : Idx m → Space m → Idx m} (h : Latin F) (e : Equiv.Perm (Idx m)) :
+    Latin (F ∘ e) := by
+  obtain ⟨u,v,s,hu,hv,hd,cover,hr,hc,hit⟩ := h
+  exact ⟨u,v,s ∘ e,hu,hv,hd,cover,fun i => hr (e i),
+    fun a => (hc a).comp e.bijective,fun i => hit (e i)⟩
+
+/-- The extra report is arbitrary. The other m reports are a cyclic square
+on 2m states with a common exceptional edge. -/
+theorem cyclic_repair (F : Idx m → Space m → Idx m)
+    (h : ∀ i, F (some i) = row i)
+    (h0 : ∀ x, (fiber (F none) (F none x)).card = 2) :
+    ∃ G : Idx m → Space m → Idx m, Latin G ∧ edits F G ≤ 6*m+2 := by
+  let e := Equiv.ofBijective (Option.map (@orderRow m)) (mapped _ order_bij.1)
+  let T := repair (cyclicCore m)
+  refine ⟨T ∘ e.symm,relabel (latin_repair _) e.symm,?_⟩
+  have he := repair_bound (cyclicCore m) (F ∘ e) (by
+    intro i
+    change F (some (orderRow i)) = _
+    rw [h]
+    rfl) h0
+  unfold edits at he ⊢
+  rw [← Equiv.sum_comp e (fun i => rowCost (F i) ((T ∘ e.symm) i))]
+  simpa only [Function.comp_apply,Equiv.symm_apply_apply] using he
+
+end Prolong
+
+
+namespace Pinned
+
+theorem scale_ge (m : ℕ) [NeZero m] : (m : ℝ) + 2 ≤ scale (@family m _) := by
+  have h1 : 0 < (m : ℝ) := by exact_mod_cast Nat.pos_of_ne_zero (NeZero.ne m)
+  have h2 : 0 < (m : ℝ) + 1 := by linarith
+  have a := mul_div_cancel₀ (1 : ℝ) h1.ne'
+  have b := mul_div_cancel₀ (1 : ℝ) h2.ne'
+  unfold scale
+  rw [exact_price]
+  apply le_of_mul_le_mul_left _ h1
+  have he : (m : ℝ) * (((m : ℝ)+1)^3 * ((1 - 1 / ((m : ℝ)+1)) - (1 - 1 / (m : ℝ)))) =
+      ((m : ℝ)+1)^2 := by
+    calc
+      _ = ((m : ℝ)+1)^3 * (m * (1 / (m : ℝ))) -
+          m * ((m : ℝ)+1)^2 * (((m : ℝ)+1) * (1 / ((m : ℝ)+1))) := by ring
+      _ = _ := by rw [a,b]; ring
+  rw [he]
+  linarith
+
+/-- The optimal uniform coefficient on the pinned cyclic sequence is six. -/
+theorem six_iff (C : ℝ) (hc : 0 ≤ C) :
+    (∀ (m : ℕ) (inst : NeZero m), ∃ G : Idx m → Space m → Idx m, Latin G ∧
+      (edits (@family m inst) G : ℝ) ≤ C * scale (@family m inst)) ↔ 6 ≤ C := by
+  constructor
+  · intro h
+    by_contra! ht
+    obtain ⟨m,inst,_,bad⟩ := necessary_six C hc ht 0
+    obtain ⟨G,hg,le⟩ := h m inst
+    exact (bad G hg).not_ge le
+  · intro h m inst
+    obtain ⟨G,hg,hu⟩ := Prolong.cyclic_repair (@family m inst) (fun _ => rfl) (perfect none)
+    refine ⟨G,hg,?_⟩
+    have hb : (edits family G : ℝ) ≤ 6*m+2 := by exact_mod_cast hu
+    have hs := scale_ge m
+    have hm : 0 ≤ (m : ℝ) := by positivity
+    exact le_trans (by linarith : (edits family G : ℝ) ≤ 6 * scale (@family m inst))
+      (mul_le_mul_of_nonneg_right h (by linarith))
+
+end Pinned
 
 #print axioms Prolong.rows
 #print axioms Prolong.transpose_eq
@@ -2750,6 +2878,12 @@ end Prolong
 #print axioms Prolong.latin_repair
 #print axioms Prolong.report_cell
 #print axioms Prolong.repair_bound
+#print axioms Prolong.order_bij
+#print axioms Prolong.symbol_inj
+#print axioms Prolong.diagonal
+#print axioms Prolong.cyclic_repair
+#print axioms Pinned.scale_ge
+#print axioms Pinned.six_iff
 #print axioms broken_edge
 #print axioms shared_edge_bound
 #print axioms Pinned.perfect
