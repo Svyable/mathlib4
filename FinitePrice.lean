@@ -1438,7 +1438,7 @@ theorem stability_sharp (n : ℕ) [NeZero n] (c : ℝ) (hc : 0 ≤ c) (hc' : c �
     refine (sum_le_sum (s := univ) fun i _ => hu i).trans ?_
     rw [sum_sub_distrib,← sum_mul,sum_ite_eq',ite_eq_left (mem_univ j)]
     refine le_trans ?_ (mul_le_mul_of_nonneg_left he (sum_nonneg fun i _ => hl i))
-    have hm' := (div_le_iff₀ (by positivity : (0 : ℝ) < n)).mpr
+    have hm' := (div_le_iff₀ (by exact_mod_cast Nat.pos_of_ne_zero (NeZero.ne n) : (0 : ℝ) < n)).mpr
       (show (∑ i, l i) ≤ l j * n by rw [mul_comm]; exact hm)
     simp only [div_eq_mul_inv] at hm' ⊢
     linarith only [mul_le_mul_of_nonneg_right hm' hc]
@@ -1476,7 +1476,7 @@ theorem boundary_failure :
     · have eq : marginal f q y = 0 := by
         apply sum_eq_zero
         intro x hx
-        have he : f x = some 0 := (mem_filter.mp hx).2.trans e
+        have he : f x = some 0 := (show f x = y by simpa [fiber] using hx).trans e
         by_cases h : 0 < p x
         · exact hd x h
         · simp [f,h] at he
@@ -1487,7 +1487,8 @@ theorem boundary_failure :
         apply le_antisymm _ (ht.1.1 x)
         apply le_of_not_gt
         intro hp
-        exact e ((show f x = y from (mem_filter.mp hx).2).symm.trans (by simp [f,hp]))
+        change 0 < p x at hp
+        exact e ((show f x = y by simpa [fiber] using hx).symm.trans (by simp [f,hp]))
       rw [eq,min_eq_left ((law_marginal f ht.2.1).1 _)]
   have opt (i) : attainable (F i) p q = 1 := by
     unfold p q attainable
@@ -1515,7 +1516,7 @@ theorem boundary_failure :
   · have hp : Law p := ht.1
     have hq : Law q := ht.2.1
     simp_rw [fun g => tv_eq g hp hq]
-    simp [G,Fintype.sum_option,sep,opt]
+    norm_num [G,Fintype.sum_option,sep,opt]
 
 #print axioms Trade.latin
 #print axioms Latin.trade
