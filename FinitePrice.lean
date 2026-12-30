@@ -69,7 +69,11 @@ private theorem basis_test {f : (K → ℝ) → ℝ} (hf : Lin f)
       ring
   have e : ∑ i, v i • lift (unitRay i) = v := by
     ext j
-    simp [Finset.sum_apply, lift, unitRay]
+    rw [Finset.sum_apply, sum_eq_single j]
+    · simp [lift, unitRay]
+    · intro i _ hij
+      simp [lift, unitRay,hij]
+    · simp
   exact (e ▸ aux univ : f v = 0).le
 
 omit [DecidableEq K] in
@@ -130,6 +134,7 @@ theorem ray_test (h : J → (K → ℚ) → ℚ) (g : J → (K → ℝ) → ℝ)
       have prev (y) (hy : y ∈ rays h js) (k) (hk : k ∈ js) : 0 ≤ g k (lift y) := by
         have hh : Lin (fun z => -g k z) := by
           intro a b u v
+          dsimp only
           rw [lin k]
           ring
         exact neg_nonpos.mp ((ih _ hh).mp (fun z hz => neg_nonpos.mpr (hz k hk)) y hy)
@@ -155,10 +160,351 @@ theorem ray_test (h : J → (K → ℚ) → ℚ) (g : J → (K → ℝ) → ℝ)
       obtain ⟨r,hr,hh⟩ := extend_test (rays h js) (h j) (g j) (cast j) f hf ha
       have ht : Lin (fun y => f y + r * g j y) := by
         intro a b u v
+        dsimp only
         rw [hf,lin j]
         ring
       have hp := (ih _ ht).mpr hh z (fun k hk => hz k (List.mem_cons_of_mem _ hk))
       exact le_trans (le_add_of_nonneg_right (mul_nonneg hr (hz j (by simp)))) hp
 
+
+variable {X I Y R : Type*}
+
+abbrev A (X I Y : Type*) := X ⊕ X ⊕ (I × Y)
+abbrev B (X I : Type*) := I ⊕ X ⊕ X
+abbrev AR (X I Y : Type*) := A X I Y ⊕ Bool ⊕ (Bool × I × Y)
+abbrev BR (X I : Type*) := I ⊕ (X × X)
+
+def P (a : A X I Y → R) (x : X) := a (.inl x)
+def Q (a : A X I Y → R) (x : X) := a (.inr (.inl x))
+def T (a : A X I Y → R) (i : I) (y : Y) := a (.inr (.inr (i,y)))
+def L (b : B X I → R) (i : I) := b (.inl i)
+def U (b : B X I → R) (x : X) := b (.inr (.inl x))
+def V (b : B X I → R) (x : X) := b (.inr (.inr x))
+
+variable [Fintype X] [Fintype I] [Fintype Y] [DecidableEq Y]
+
+def ar [CommRing R] (F : I → X → Y) (j : AR X I Y) (a : A X I Y → R) : R :=
+  match j with
+  | .inl k => a k
+  | .inr (.inl false) => (∑ x, P a x) - ∑ x, Q a x
+  | .inr (.inl true) => (∑ x, Q a x) - ∑ x, P a x
+  | .inr (.inr (false,i,y)) => (∑ x ∈ univ.filter (fun x => F i x = y), P a x) - T a i y
+  | .inr (.inr (true,i,y)) => (∑ x ∈ univ.filter (fun x => F i x = y), Q a x) - T a i y
+
+def hit [CommRing R] (F : I → X → Y) (l : I → R) (x y : X) :=
+  ∑ i ∈ univ.filter (fun i => F i x = F i y), l i
+
+def br [CommRing R] (F : I → X → Y) (j : BR X I) (b : B X I → R) : R :=
+  match j with
+  | .inl i => L b i
+  | .inr (x,y) => -hit F (L b) x y - (U b x + V b y)
+
+def num [CommRing R] (a : A X I Y → R) (b : B X I → R) :=
+  (∑ x, P a x * U b x) + (∑ x, Q a x * V b x) + ∑ i, L b i * ∑ y, T a i y
+
+def den [CommRing R] (a : A X I Y → R) (b : B X I → R) :=
+  (∑ x, P a x) * ∑ i, L b i
+
+noncomputable def test (ε : ℝ) (a : A X I Y → ℝ) (b : B X I → ℝ) :=
+  num a b - den a b * ε
+
+omit [Fintype I] [Fintype Y] in
+private theorem ar_lin (F : I → X → Y) (j : AR X I Y) : Lin (ar F j) := by
+  rcases j with k | (⟨⟩ | ⟨⟩) | ⟨⟨⟩ | ⟨⟩,i,y⟩ <;> intro s t a b <;>
+    simp [ar,P,Q,T,sum_add_distrib,← mul_sum] <;> ring
+
+omit [Fintype X] [Fintype Y] in
+private theorem br_lin (F : I → X → Y) (j : BR X I) : Lin (br F j) := by
+  rcases j with i | ⟨x,y⟩ <;> intro s t a b <;>
+    simp [br,L,U,V,hit,sum_add_distrib,← mul_sum] <;> ring
+
+omit [Fintype I] [Fintype Y] in
+private theorem ar_cast (F : I → X → Y) (j : AR X I Y) (a : A X I Y → ℚ) :
+    (ar F j a : ℝ) = ar F j (lift a) := by
+  rcases j with k | (⟨⟩ | ⟨⟩) | ⟨⟨⟩ | ⟨⟩,i,y⟩ <;> simp [ar,P,Q,T,lift]
+
+omit [Fintype X] [Fintype Y] in
+private theorem br_cast (F : I → X → Y) (j : BR X I) (b : B X I → ℚ) :
+    (br F j b : ℝ) = br F j (lift b) := by
+  rcases j with i | ⟨x,y⟩ <;> simp [br,L,U,V,hit,lift]
+
+
+section
+omit [Fintype K] [DecidableEq K]
+
+private theorem plus {f g : (K → ℝ) → ℝ} (hf : Lin f) (hg : Lin g) :
+    Lin (fun z => f z + g z) := by
+  intro s t x y
+  dsimp only
+  rw [hf,hg]
+  ring
+
+private theorem diff {f g : (K → ℝ) → ℝ} (hf : Lin f) (hg : Lin g) :
+    Lin (fun z => f z - g z) := by
+  intro s t x y
+  dsimp only
+  rw [hf,hg]
+  ring
+
+private theorem times {f : (K → ℝ) → ℝ} (c : ℝ) (hf : Lin f) :
+    Lin (fun z => f z * c) := by
+  intro s t x y
+  dsimp only
+  rw [hf]
+  ring
+
+private theorem scale {f : (K → ℝ) → ℝ} (c : ℝ) (hf : Lin f) :
+    Lin (fun z => c * f z) := by
+  intro s t x y
+  dsimp only
+  rw [hf]
+  ring
+
+private theorem total {D : Type*} [Fintype D] {f : D → (K → ℝ) → ℝ} (hf : ∀ i, Lin (f i)) :
+    Lin (fun z => ∑ i, f i z) := by
+  intro s t x y
+  simp only [show ∀ i, f i (s • x + t • y) = s * f i x + t * f i y from
+    fun i => hf i s t x y,sum_add_distrib,← mul_sum]
+
+private theorem coord (k : K) : Lin (fun z => z k) := fun _ _ _ _ => rfl
+
+end
+
+omit [DecidableEq Y] in
+private theorem left_lin (ε : ℝ) (b : B X I → ℝ) :
+    Lin (fun a : A X I Y → ℝ => test ε a b) := by
+  unfold test num den P Q T
+  refine diff (plus (plus ?_ ?_) ?_) (times _ (times _ ?_))
+  · exact total fun x => times _ (coord (.inl x))
+  · exact total fun x => times _ (coord (.inr (.inl x)))
+  · exact total fun i => scale _ (total fun y => coord (.inr (.inr (i,y))))
+  · exact total fun x => coord (.inl x)
+
+omit [DecidableEq Y] in
+private theorem right_lin (ε : ℝ) (a : A X I Y → ℝ) : Lin (test ε a) := by
+  unfold test num den L U V
+  refine diff (plus (plus ?_ ?_) ?_) (times _ (scale _ ?_))
+  · exact total fun x => scale _ (coord (.inr (.inl x)))
+  · exact total fun x => scale _ (coord (.inr (.inr x)))
+  · exact total fun i => times _ (coord (.inl i))
+  · exact total fun i => coord (.inl i)
+
+
+private theorem cost (F : I → X → Y) (p q : X → ℝ) (l : I → ℝ) (x y : X) :
+    weightedCost F p q l x y =
+    (∑ i, l i * attainable (F i) p q) - hit F l x y := by
+  simp [weightedCost,pairLoss,hit,mul_sub,sum_sub_distrib,sum_filter,mul_ite]
+
+private theorem scale_sum (p u : X → ℝ) {m : ℝ} (hm : 0 < m) :
+    m * (∑ x, p x / m * u x) = ∑ x, p x * u x := by
+  rw [mul_sum]
+  apply sum_congr rfl
+  intro i _
+  rw [← mul_assoc,mul_div_cancel₀ _ hm.ne']
+
+private theorem norm_law (p : X → ℝ) (hp : ∀ x, 0 ≤ p x) {m : ℝ} (hm : 0 < m)
+    (e : ∑ x, p x = m) : Law (fun x => p x / m) :=
+  ⟨fun x => div_nonneg (hp x) hm.le,by rw [← sum_div,e,div_self hm.ne']⟩
+
+private theorem mass_zero (p : X → ℝ) (hp : ∀ x, 0 ≤ p x) (e : ∑ x, p x = 0) :
+    p = 0 := by
+  ext x
+  exact le_antisymm ((single_le_sum (f := p) (fun i _ => hp i) (mem_univ x)).trans e.le) (hp x)
+
+private theorem global_test (F : I → X → Y) {ε : ℝ} (h : GlobalBound F ε)
+    (a : A X I Y → ℝ) (ha : ∀ j, 0 ≤ ar F j a)
+    (b : B X I → ℝ) (hb : ∀ j, 0 ≤ br F j b) : test ε a b ≤ 0 := by
+  have hp (x) : 0 ≤ P a x := ha (.inl (.inl x))
+  have hq (x) : 0 ≤ Q a x := ha (.inl (.inr (.inl x)))
+  have hl (i) : 0 ≤ L b i := hb (.inl i)
+  let m := ∑ x, P a x
+  have eq : ∑ x, Q a x = m := le_antisymm
+    (sub_nonneg.mp (ha (.inr (.inl false)))) (sub_nonneg.mp (ha (.inr (.inl true))))
+  have tp (i y) : T a i y ≤ marginal (F i) (P a) y := by
+    simpa [ar, marginal, fiber] using ha (.inr (.inr (false,i,y)))
+  have tq (i y) : T a i y ≤ marginal (F i) (Q a) y := by
+    simpa [ar, marginal, fiber] using ha (.inr (.inr (true,i,y)))
+  unfold test num den
+  apply sub_nonpos.mpr
+  rcases (show 0 ≤ m from sum_nonneg fun i _ => hp i).eq_or_lt with hz|hm
+  · have p0 := mass_zero (P a) hp hz.symm
+    have q0 := mass_zero (Q a) hq (eq.trans hz.symm)
+    rw [p0,q0]
+    simp only [Pi.zero_apply,zero_mul,sum_const_zero,zero_add]
+    apply sum_nonpos
+    intro i _
+    apply mul_nonpos_of_nonneg_of_nonpos (hl i)
+    apply sum_nonpos
+    intro y _
+    simpa [marginal,p0] using tp i y
+  let p := fun x => P a x / m
+  let q := fun x => Q a x / m
+  have hp' : Law p := norm_law _ hp hm rfl
+  have hq' : Law q := norm_law _ hq hm eq
+  let s := ∑ i, L b i * attainable (F i) p q
+  have hu (x y) : (U b x + s) + V b y ≤ weightedCost F p q (L b) x y := by
+    have hh : U b x + V b y ≤ -hit F (L b) x y := sub_nonneg.mp (hb (.inr (x,y)))
+    rw [cost]
+    change _ ≤ s - _
+    linarith
+  have hd := (potential_duality F hp' hq' ε).mp (h p q hp' hq') (L b)
+    (fun x => U b x + s) (V b) hl hu
+  simp only [mul_add,sum_add_distrib,← sum_mul,hp'.2,one_mul] at hd
+  have hd' := mul_le_mul_of_nonneg_left hd hm.le
+  rw [mul_add,mul_add,scale_sum (P a) (U b) hm,scale_sum (Q a) (V b) hm] at hd'
+  have ht : (∑ i, L b i * ∑ y, T a i y) ≤ m * s := by
+    unfold s
+    rw [mul_sum]
+    apply sum_le_sum
+    intro i _
+    rw [mul_left_comm m]
+    apply mul_le_mul_of_nonneg_left _ (hl i)
+    rw [attainable,mul_sum]
+    apply sum_le_sum
+    intro y _
+    rcases le_total (marginal (F i) p y) (marginal (F i) q y) with hy|hy
+    · rw [min_eq_left hy]
+      simp only [marginal,p,← sum_div,mul_div_cancel₀ _ hm.ne']
+      exact tp i y
+    · rw [min_eq_right hy]
+      simp only [marginal,q,← sum_div,mul_div_cancel₀ _ hm.ne']
+      exact tq i y
+  rw [← mul_assoc] at hd'
+  change _ ≤ m * (∑ i, L b i) * ε
+  linarith only [ht,hd']
+
+private theorem test_global (F : I → X → Y) {ε : ℝ}
+    (h : ∀ a, (∀ j, 0 ≤ ar F j a) → ∀ b, (∀ j, 0 ≤ br F j b) → test ε a b ≤ 0) :
+    GlobalBound F ε := by
+  intro p q hp hq
+  apply (potential_duality F hp hq ε).mpr
+  intro l u v hl huv
+  let s := ∑ i, l i * attainable (F i) p q
+  let t := fun z : I × Y => min (marginal (F z.1) p z.2) (marginal (F z.1) q z.2)
+  let a : A X I Y → ℝ := Sum.elim p (Sum.elim q t)
+  let b : B X I → ℝ := Sum.elim l (Sum.elim (fun x => u x - s) v)
+  have ha (j) : 0 ≤ ar F j a := by
+    rcases j with (x | x | z) | (⟨⟩ | ⟨⟩) | ⟨⟨⟩ | ⟨⟩,i,y⟩
+    · exact hp.1 x
+    · exact hq.1 x
+    · exact le_min (sum_nonneg fun x _ => hp.1 x) (sum_nonneg fun x _ => hq.1 x)
+    · simp [ar,P,Q,a,hp.2,hq.2]
+    · simp [ar,P,Q,a,hp.2,hq.2]
+    · simp [ar,P,T,a,t,marginal,fiber]
+    · simp [ar,Q,T,a,t,marginal,fiber]
+  have hb (j) : 0 ≤ br F j b := by
+    rcases j with i | ⟨x,y⟩
+    · exact hl i
+    · change 0 ≤ -hit F l x y - (u x - s + v y)
+      have hh := huv x y
+      rw [cost] at hh
+      change _ ≤ s - _ at hh
+      linarith
+  have hh := sub_nonpos.mp (h a ha b hb)
+  change (∑ x, p x * (u x - s)) + (∑ y, q y * v y) + s ≤
+    (∑ x, p x) * (∑ i, l i) * ε at hh
+  simp only [mul_sub,sum_sub_distrib,← sum_mul,hp.2,one_mul] at hh
+  linarith
+
+
+theorem ray_ok (h : J → (K → ℚ) → ℚ) (g : J → (K → ℝ) → ℝ)
+    (lin : ∀ j, Lin (g j)) (cast : ∀ j x, (h j x : ℝ) = g j (lift x))
+    (js : List J) (all : ∀ j, j ∈ js) {x} (hx : x ∈ rays h js) (j) :
+    0 ≤ g j (lift x) := by
+  have hh : Lin (fun z => -g j z) := by
+    intro s t u v
+    dsimp only
+    rw [lin j]
+    ring
+  exact neg_nonpos.mp ((ray_test h g lin cast js _ hh).mp
+    (fun z hz => neg_nonpos.mpr (hz j (all j))) x hx)
+
+omit [Fintype I] [DecidableEq Y] in
+private theorem one_bound (F : I → X → Y) : GlobalBound F 1 := by
+  intro p q hp hq
+  have hw : Transport p q (fun x y => p x * q y) := by
+    refine ⟨fun x y => mul_nonneg (hp.1 x) (hq.1 y),fun x => ?_,fun y => ?_⟩
+    · rw [← mul_sum,hq.2,mul_one]
+    · rw [← sum_mul,hp.2,one_mul]
+  exact ⟨_,hw,fun i => ((report_optimum (F i) hp hq).2 _ hw).2⟩
+
+private theorem quotient (F : I → X → Y) {a : A X I Y → ℚ} {b : B X I → ℚ}
+    (ha : ∀ j, 0 ≤ ar F j (lift a)) (hb : ∀ j, 0 ≤ br F j (lift b))
+    {ε : ℝ} (he : 0 ≤ ε) :
+    ((num a b / den a b : ℚ) : ℝ) ≤ ε ↔ test ε (lift a) (lift b) ≤ 0 := by
+  have hn : (num a b : ℝ) = num (lift a) (lift b) := by simp [num,P,Q,T,L,U,V,lift]
+  have hd : (den a b : ℝ) = den (lift a) (lift b) := by simp [den,P,L,lift]
+  have hd0 : 0 ≤ den (lift a) (lift b) :=
+    mul_nonneg (sum_nonneg fun x _ => ha (.inl (.inl x))) (sum_nonneg fun i _ => hb (.inl i))
+  rw [Rat.cast_div,hn,hd,test,sub_nonpos]
+  rcases hd0.eq_or_lt with h|h
+  · have hh := global_test F (one_bound F) _ ha _ hb
+    simp only [test,← h,zero_mul,sub_zero] at hh
+    simp [← h,he,hh]
+  · rw [div_le_iff₀ h,mul_comm ε]
+
+variable [DecidableEq X] [DecidableEq I]
+
+/-- Incidence-only rational score with explicit processing orders. -/
+def scores (F : I → X → Y) (js : List (AR X I Y)) (ks : List (BR X I)) : Finset ℚ :=
+  ((rays (ar F) js) ×ˢ (rays (br F) ks)).image (fun z => num z.1 z.2 / den z.1 z.2)
+
+def priceOn (F : I → X → Y) (js : List (AR X I Y)) (ks : List (BR X I)) : ℚ :=
+  (insert 0 (scores F js ks)).max' (insert_nonempty _ _)
+
+/-- The exact threshold for all real law pairs, for any exhaustive row orders. -/
+theorem priceOn_iff (F : I → X → Y) (js : List (AR X I Y)) (ks : List (BR X I))
+    (hj : ∀ j, j ∈ js) (hk : ∀ k, k ∈ ks) (ε : ℝ) :
+    (priceOn F js ks : ℝ) ≤ ε ↔ 0 ≤ ε ∧ GlobalBound F ε := by
+  have left := fun {x} (hx : x ∈ rays (ar F) js) =>
+    ray_ok _ _ (ar_lin F) (ar_cast F) js hj hx
+  have right := fun {y} (hy : y ∈ rays (br F) ks) =>
+    ray_ok _ _ (br_lin F) (br_cast F) ks hk hy
+  constructor
+  · intro h
+    have bound (z : ℚ) (hz : z ∈ insert 0 (scores F js ks)) : (z : ℝ) ≤ ε := by
+      have hz' : z ≤ priceOn F js ks := le_max' _ _ hz
+      exact le_trans (by exact_mod_cast hz') h
+    have he : 0 ≤ ε := by simpa using bound 0 (mem_insert_self _ _)
+    refine ⟨he,test_global F ?_⟩
+    intro a ha b hb
+    refine (ray_test _ _ (ar_lin F) (ar_cast F) js _ (left_lin ε b)).mpr ?_ a (fun j _ => ha j)
+    intro x hx
+    refine (ray_test _ _ (br_lin F) (br_cast F) ks _ (right_lin ε (lift x))).mpr ?_ b
+      (fun j _ => hb j)
+    intro y hy
+    apply (quotient F (left hx) (right hy) he).mp
+    exact bound _ (mem_insert.mpr (.inr (mem_image.mpr ⟨(x,y),mem_product.mpr ⟨hx,hy⟩,rfl⟩)))
+  · rintro ⟨he,h⟩
+    have hm : priceOn F js ks ∈ insert 0 (scores F js ks) := max'_mem _ _
+    rcases mem_insert.mp hm with hz|hz
+    · simpa [hz] using he
+    · obtain ⟨⟨x,y⟩,hxy,e⟩ := mem_image.mp hz
+      obtain ⟨hx,hy⟩ := mem_product.mp hxy
+      rw [← e]
+      exact (quotient F (left hx) (right hy) he).mpr
+        (global_test F h _ (left hx) _ (right hy))
+
+noncomputable def price (F : I → X → Y) : ℚ := priceOn F univ.toList univ.toList
+
+theorem price_iff (F : I → X → Y) (ε : ℝ) :
+    (price F : ℝ) ≤ ε ↔ 0 ≤ ε ∧ GlobalBound F ε :=
+  priceOn_iff F _ _ (by simp) (by simp) ε
+
+theorem sharp (F : I → X → Y) [Nonempty I] [Nonempty X] (ε : ℝ) :
+    GlobalBound F ε ↔ (price F : ℝ) ≤ ε := by
+  rw [price_iff]
+  refine ⟨fun h => ⟨?_,h⟩,And.right⟩
+  obtain ⟨x⟩ := ‹Nonempty X›
+  obtain ⟨i⟩ := ‹Nonempty I›
+  let p : X → ℝ := fun y => if y = x then 1 else 0
+  have hp : Law p := ⟨by intro y; unfold p; split <;> norm_num,by simp [p]⟩
+  obtain ⟨w,hw,hw'⟩ := h p p hp hp
+  exact (((report_optimum (F i) hp hp).2 w hw).1).trans (hw' i)
+
 #print axioms ray_test
+#print axioms ray_ok
+#print axioms priceOn_iff
+#print axioms price_iff
+#print axioms sharp
 end FinitePrice
