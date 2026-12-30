@@ -1561,6 +1561,7 @@ end Edit
 omit [Fintype Y] [Fintype I] [DecidableEq X] [DecidableEq I] in
 theorem constant_cost {F : I → X → Y} (h : Latin F) (i : I) (c : Y) :
     rowCost (fun _ : X => c) (F i) = Fintype.card X * (Fintype.card X - 2) := by
+  classical
   have aux (x : X) :
       (univ.filter fun y => ¬ (c = c ↔ F i y = F i x)) = univ \ fiber (F i) (F i x) := by
     ext y
@@ -1640,10 +1641,153 @@ theorem damaged_distance (m : ℕ) [NeZero m] :
     · intro i _ hi
       simp [rowCost,damaged,hi]
 
+
+/-! ### Finite exact stability profile -/
+
+section Profile
+variable [Nontrivial I]
+
+/-- The finite set of admissible repairs, with no prescribed split or labelling. -/
+noncomputable def repairs (H : I → X → Y) : Finset (I → X → Y) :=
+  univ.filter fun G => price G = price H
+
+omit [Nontrivial I] in
+private theorem eligible (H : I → X → Y) : H ∈ repairs H := by simp [repairs]
+
+noncomputable def distance (H F : I → X → Y) : ℕ :=
+  ((repairs H).image (edits F)).min' ⟨edits F H,mem_image_of_mem _ (eligible H)⟩
+
+private theorem equivalent (H G : I → X → Y) (hH : Latin H)
+    (hs : Fintype.card X = 2 * Fintype.card I) : G ∈ repairs H ↔ Latin G := by
+  have e := (latin_iff H hs).mpr hH
+  rw [← latin_iff G hs,← e]
+  simp [repairs]
+
+theorem best_repair (H F : I → X → Y) (hH : Latin H)
+    (hs : Fintype.card X = 2 * Fintype.card I) :
+    (∃ G : I → X → Y, Latin G ∧ edits F G = distance H F) ∧
+    ∀ G : I → X → Y, Latin G → distance H F ≤ edits F G := by
+  have hm : distance H F ∈ (repairs H).image (edits F) := min'_mem _ _
+  obtain ⟨G,hg,e⟩ := mem_image.mp hm
+  refine ⟨⟨G,(equivalent H G hH hs).mp hg,e⟩,?_⟩
+  intro K hk
+  exact min'_le _ _ (mem_image_of_mem _ ((equivalent H K hH hs).mpr hk))
+
+/-- Exact worst repair budget at rational price deficit d. -/
+noncomputable def profile (H : I → X → Y) (d : ℚ) : ℕ :=
+  (insert 0 ((univ.filter fun F : I → X → Y => price H - price F ≤ d).image
+    (distance H))).max' (insert_nonempty _ _)
+
+theorem profile_exact (H : I → X → Y) (hH : Latin H)
+    (hs : Fintype.card X = 2 * Fintype.card I) (d : ℚ) (hd : 0 ≤ d) :
+    (∀ F : I → X → Y, price H - price F ≤ d → ∃ G : I → X → Y, Latin G ∧ edits F G ≤ profile H d) ∧
+    (∃ F : I → X → Y, price H - price F ≤ d ∧ ∀ G : I → X → Y, Latin G → profile H d ≤ edits F G) := by
+  constructor
+  · intro F hf
+    obtain ⟨G,hg,e⟩ := (best_repair H F hH hs).1
+    refine ⟨G,hg,e.trans_le ?_⟩
+    exact le_max' _ _ (mem_insert.mpr (.inr (mem_image_of_mem _ (mem_filter.mpr
+      ⟨mem_univ F,hf⟩))))
+  · have hm : profile H d ∈ insert 0 ((univ.filter fun F : I → X → Y =>
+        price H - price F ≤ d).image (distance H)) := max'_mem _ _
+    rcases mem_insert.mp hm with h|h
+    · exact ⟨H,by simpa using hd,fun _ _ => h.trans_le (Nat.zero_le _)⟩
+    obtain ⟨F,hf,e⟩ := mem_image.mp h
+    exact ⟨F,(mem_filter.mp hf).2,fun G hg =>
+      e.symm.trans_le ((best_repair H F hH hs).2 G hg)⟩
+
+end Profile
+
+
+omit [Fintype Y] [DecidableEq X] [DecidableEq I] in
+theorem edits_zero (F G : I → X → Y) :
+    edits F G = 0 ↔ ∀ i x y, F i y = F i x ↔ G i y = G i x := by
+  constructor
+  · intro h i x y
+    by_contra he
+    classical
+    have hxy : x ≠ y := by rintro rfl; simp at he
+    let f := fun a => (univ.filter fun b => ¬ (F i b = F i a ↔ G i b = G i a)).card
+    have hx : 0 < f x := card_pos.mpr ⟨y,mem_filter.mpr ⟨mem_univ _,he⟩⟩
+    have hy : 0 < f y := card_pos.mpr ⟨x,mem_filter.mpr ⟨mem_univ _,by
+      rw [eq_comm (F i x),eq_comm (G i x)]; exact he⟩⟩
+    have hs : f x + f y ≤ rowCost (F i) (G i) := by
+      have ht := sum_le_sum_of_subset_of_nonneg (f := f) (subset_univ ({x,y} : Finset X))
+        (fun _ _ _ => Nat.zero_le _)
+      simpa [hxy] using ht
+    have hu := single_le_sum (f := fun j => rowCost (F j) (G j))
+      (fun _ _ => Nat.zero_le _) (mem_univ i)
+    unfold edits at h
+    omega
+  · intro h
+    simp [edits,rowCost,h]
+
+/-- The highest price below the ceiling, with zero as fallback. -/
+noncomputable def runnerUp (H : I → X → Y) : ℚ :=
+  (insert 0 ((univ.filter fun F : I → X → Y => price F < price H).image price)).max'
+    (insert_nonempty _ _)
+
+theorem zero_radius [Nontrivial I] (H : I → X → Y) (hH : Latin H)
+    (hs : Fintype.card X = 2 * Fintype.card I) (d : ℚ) (hd : 0 ≤ d) :
+    profile H d = 0 ↔ d < price H - runnerUp H := by
+  have hi : runnerUp H ∈ insert 0 ((univ.filter fun F : I → X → Y =>
+      price F < price H).image price) := max'_mem _ _
+  have hn : (1 : ℝ) < Fintype.card I := by
+    exact_mod_cast (Fintype.one_lt_card_iff_nontrivial.mpr (inferInstance : Nontrivial I))
+  have he := (latin_iff H hs).mp hH
+  have hp : 0 < price H := by
+    have hr : (0 : ℝ) < price H := by
+      rw [he]
+      exact sub_pos.mpr ((div_lt_iff₀ (by linarith : (0 : ℝ) < Fintype.card I)).mpr (by linarith))
+    exact_mod_cast hr
+  have high (F : I → X → Y) : price F ≤ price H := by
+    let : Nonempty X := Fintype.card_pos_iff.mp (by rw [hs]; exact Nat.mul_pos (by decide) Fintype.card_pos)
+    have ht := (sharp F _).mp (report_count_bound F)
+    rw [← he] at ht
+    exact_mod_cast ht
+  constructor
+  · intro hz
+    by_contra! ht
+    obtain ⟨F,hf,e⟩ : ∃ F : I → X → Y, price F < price H ∧ price F = runnerUp H := by
+      rcases mem_insert.mp hi with h|h
+      · let : Nonempty Y := ⟨H (Classical.choice (inferInstance : Nonempty I))
+          (Classical.choice (Fintype.card_pos_iff.mp (by rw [hs]; exact Nat.mul_pos (by decide) Fintype.card_pos)))⟩
+        let F : I → X → Y := fun _ _ => Classical.choice (inferInstance : Nonempty Y)
+        have hf : price F = 0 := by
+          have ha : GlobalBound F 0 := by
+            intro p q h1 h2
+            obtain ⟨w,hw,hw'⟩ := (report_optimum (F (Classical.choice (inferInstance : Nonempty I))) h1 h2).1
+            exact ⟨w,hw,fun _ => hw'.le⟩
+          have hl := ((price_iff F _).mp le_rfl).1
+          have hu := (price_iff F 0).mpr ⟨le_rfl,ha⟩
+          exact_mod_cast le_antisymm hu hl
+        exact ⟨F,hf.trans_lt hp,hf.trans h.symm⟩
+      obtain ⟨F,hf,e⟩ := mem_image.mp h
+      exact ⟨F,(mem_filter.mp hf).2,e⟩
+    obtain ⟨G,hg,hg'⟩ := (profile_exact H hH hs d hd).1 F (by rw [e]; exact ht)
+    have eq := (edits_zero F G).mp (Nat.eq_zero_of_le_zero (hg'.trans_eq hz))
+    have pe := price_congr (F := F) (G := G) (fun i => ⟨i,fun x y => eq i y x⟩)
+      (fun i => ⟨i,fun x y => (eq i y x).symm⟩)
+    have eg := (equivalent H G hH hs).mpr hg
+    exact hf.ne (pe.trans (mem_filter.mp eg).2)
+  · intro h
+    obtain ⟨F,hf,hg⟩ := (profile_exact H hH hs d hd).2
+    have eq : price F = price H := by
+      refine (high F).eq_or_lt.resolve_right fun lt => ?_
+      have le : price F ≤ runnerUp H := le_max' _ _
+        (mem_insert.mpr (.inr (mem_image_of_mem _ (mem_filter.mpr ⟨mem_univ F,lt⟩))))
+      linarith
+    have hl := (equivalent H F hH hs).mp (mem_filter.mpr ⟨mem_univ _,eq⟩)
+    exact Nat.eq_zero_of_le_zero ((hg F hl).trans_eq ((edits_zero F F).mpr fun _ _ _ => Iff.rfl))
+
 #print axioms Latin.cell
 #print axioms constant_cost
 #print axioms damaged_price
 #print axioms damaged_distance
+#print axioms best_repair
+#print axioms profile_exact
+#print axioms edits_zero
+#print axioms zero_radius
 #print axioms Trade.latin
 #print axioms Latin.trade
 #print axioms latin_iff
