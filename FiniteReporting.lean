@@ -1601,6 +1601,134 @@ theorem ternary_separation :
     norm_num at h
     exact h
 
+
+section Parity
+variable [DecidableEq I] [Nontrivial I]
+
+/-- On the Boolean cube the even and odd laws cost exactly 1/d for the
+whole family, although every proper subset admits zero loss for these laws. -/
+theorem parity_separation :
+    ∃ p q : (I → Fin 2) → ℝ, Law p ∧ Law q ∧
+      (∀ S : Finset I, S ≠ univ → ∃ w, Transport p q w ∧
+        ∀ i ∈ S, gap (fun x => x i) p q w = 0) ∧
+      (∀ ε : ℝ, Within (fun i x => x i) p q ε ↔ 1 / (Fintype.card I : ℝ) ≤ ε) := by
+  let X := I → Fin 2
+  let bit (x : X) := ∑ i, x i
+  let r : ℝ := 2 / (Fintype.card X : ℝ)
+  let p (x : X) := if bit x = 0 then r else 0
+  let q (x : X) := if bit x = 0 then 0 else r
+  let e (i : I) : X ≃ X := Equiv.addRight (Pi.single i (1 : Fin 2))
+  have flip (i : I) (x : X) : q (e i x) = p x := by
+    have hb : bit (e i x) = bit x + 1 := by
+      change (∑ j, (x j + Pi.single i (1 : Fin 2) j)) = _
+      rw [sum_add_distrib]
+      simp [Pi.single_apply,bit]
+    have hd : bit x = 0 ∨ bit x = 1 := by omega
+    unfold q p
+    rw [hb]
+    have h11 : (1 : Fin 2) + 1 = 0 := by decide
+    rcases hd with h|h
+    · simp [h]
+    · rw [h,h11]
+      simp
+  have hn : 0 < (Fintype.card X : ℝ) := by exact_mod_cast (Fintype.card_pos (α := X))
+  have ht : (∑ x, p x) + (∑ x, q x) = 2 := by
+    rw [← sum_add_distrib]
+    have hh (x : X) : p x + q x = r := by unfold p q; split <;> simp
+    simp_rw [hh]
+    rw [sum_const, card_univ, nsmul_eq_mul]
+    unfold r
+    field_simp
+  have hh : ∑ x, p x = ∑ x, q x := Fintype.sum_equiv (e (Classical.arbitrary I)) p q
+    (fun x => (flip _ x).symm)
+  have hr : 0 ≤ r := by unfold r; positivity
+  have hp : Law p := ⟨fun x => by unfold p; split <;> first | exact hr | exact le_rfl,
+    by linarith⟩
+  have hq : Law q := ⟨fun x => by unfold q; split <;> first | exact hr | exact le_rfl,
+    by linarith⟩
+  let W := fun i (x y : X) => if e i x = y then p x else 0
+  have tr (i : I) : Transport p q (W i) := by
+    refine ⟨fun x y => by unfold W; split <;> first | exact hp.1 _ | exact le_rfl, ?_, ?_⟩
+    · intro x; simp [W]
+    · intro y
+      have h := flip i ((e i).symm y)
+      rw [Equiv.apply_symm_apply] at h
+      simp only [W,Equiv.eq_symm_apply,sum_ite_eq',mem_univ,ite_true]
+      exact h.symm
+  let F := fun i (x : X) => x i
+  have agree (i j : I) (h : j ≠ i) : agreement (F j) (W i) = 1 := by
+    have he (x : X) : F j (e i x) = F j x := by
+      change x j + Pi.single i (1 : Fin 2) j = x j
+      simp [h]
+    unfold agreement
+    rw [← hp.2]
+    apply sum_congr rfl
+    intro x _
+    rw [sum_eq_single_of_mem (e i x) (mem_univ _)]
+    · simp [he,W]
+    · intro y _ hy
+      simp [W,Ne.symm hy]
+  have best (j : I) : attainable (F j) p q = 1 := by
+    obtain ⟨i,hi⟩ := exists_ne j
+    have h0 := ((report_optimum (F j) hp hq).2 _ (tr i)).1
+    rw [gap, agree i j hi.symm] at h0
+    apply le_antisymm _ (sub_nonneg.mp h0)
+    exact (sum_le_sum (s := univ) (fun z _ =>
+      min_le_left (marginal (F j) p z) (marginal (F j) q z))).trans_eq (law_marginal (F j) hp).2
+  have perfect (i j : I) (h : j ≠ i) : gap (F j) p q (W i) = 0 := by
+    rw [gap,best,agree i j h,sub_self]
+  refine ⟨p,q,hp,hq,?_,?_⟩
+  · intro S hS
+    have hx : ∃ i, i ∉ S := by
+      by_contra! hi
+      exact hS (eq_univ_of_forall hi)
+    obtain ⟨i,hi⟩ := hx
+    exact ⟨_,tr i,fun j hj => perfect i j (fun h => hi (h ▸ hj))⟩
+  · intro ε
+    have hI : 0 < (Fintype.card I : ℝ) := by exact_mod_cast (Fintype.card_pos (α := I))
+    constructor
+    · intro h
+      let u := fun x : X => if bit x = 0 then (1 : ℝ) else 0
+      have cert (x y : X) : u x + -u y ≤ weightedCost F p q (fun _ => 1) x y := by
+        have hc (i : I) : 0 ≤ (1 : ℝ) * pairLoss (F i) p q x y := by
+          rw [pairLoss,best]
+          split <;> norm_num
+        by_cases he : x = y
+        · rw [he,add_neg_cancel]
+          exact sum_nonneg fun i _ => he ▸ hc i
+        have hd : ∃ i, F i x ≠ F i y := by
+          by_contra! ha
+          exact he (funext ha)
+        obtain ⟨i,hi⟩ := hd
+        have hb := single_le_sum (f := fun j => (1 : ℝ) * pairLoss (F j) p q x y)
+          (fun j _ => hc j) (mem_univ i)
+        apply le_trans _ hb
+        rw [pairLoss,best,ite_eq_right hi]
+        unfold u
+        split_ifs <;> norm_num
+      have hb := (potential_duality F hp hq ε).mp h (fun _ => 1) u (fun y => -u y)
+        (fun _ => zero_le_one) cert
+      have h1 (x : X) : p x * u x = p x := by unfold p u; split <;> simp
+      have h2 (y : X) : q y * -u y = 0 := by unfold q u; split <;> simp
+      simp only [h1,h2,hp.2,sum_const_zero,add_zero,sum_const,card_univ,nsmul_eq_mul,mul_one] at hb
+      exact (div_le_iff₀ hI).mpr (hb.trans_eq (mul_comm _ _))
+    · intro h
+      apply (global_duality F p q ε).mpr
+      intro l hl
+      obtain ⟨i,_,hi⟩ := exists_min_image univ l univ_nonempty
+      refine ⟨_, tr i, ?_⟩
+      rw [sum_eq_single_of_mem i (mem_univ _)]
+      · have hs : (Fintype.card I : ℝ) * l i ≤ ∑ j, l j := by
+          simpa only [sum_const, card_univ, nsmul_eq_mul] using
+            (sum_le_sum (s := univ) (fun j hj => hi j hj))
+        have he := mul_le_mul_of_nonneg_left h (sum_nonneg (s := univ) (fun j _ => hl j))
+        rw [← mul_div_assoc,mul_one] at he
+        exact (mul_le_of_le_one_right (hl i) ((report_optimum (F i) hp hq).2 _ (tr i)).2).trans
+          (((le_div_iff₀ hI).mpr ((mul_comm _ _).le.trans hs)).trans he)
+      · intro j _ hj
+        rw [perfect i j hj, mul_zero]
+end Parity
+
 #print axioms report_optimum
 #print axioms alphabet_bound
 #print axioms global_duality
@@ -1611,5 +1739,6 @@ theorem ternary_separation :
 #print axioms boolean_cube_price
 #print axioms potential_duality
 #print axioms ternary_separation
+#print axioms parity_separation
 end
 end FiniteReporting
