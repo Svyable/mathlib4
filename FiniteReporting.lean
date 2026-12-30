@@ -8,6 +8,7 @@ import Mathlib.Tactic.FunProp
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Data.Fintype.Perm
 import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.NormNum
 import Mathlib.Algebra.BigOperators.Field
 import Mathlib.Data.Fintype.BigOperators
 import Mathlib.Tactic.Ring
@@ -67,8 +68,12 @@ private theorem atom_sum (x y : X) (r : ℝ) (D : Finset X) :
       simp [e])]
     simp [h]
 
+/-- Compatibility of the two unordered bipartitions defined by the cells. -/
+def SplitCompatible (C D : Finset X) : Prop :=
+  C ⊆ D ∨ D ⊆ C ∨ Disjoint C D ∨ ∀ x, x ∈ C ∨ x ∈ D
+
 private theorem no_exchange (p q : X → ℝ) (H : Finset (Finset X))
-    (lam : ∀ C ∈ H, ∀ D ∈ H, C ⊆ D ∨ D ⊆ C ∨ _root_.Disjoint C D)
+    (lam : ∀ C ∈ H, ∀ D ∈ H, SplitCompatible C D)
     (w : X → X → ℝ) (hw : Transport p q w)
     (opt : ∀ z, Transport p q z → (∑ D ∈ H, inside D z) ≤ ∑ D ∈ H, inside D w)
     (C : Finset X) (hC : C ∈ H) (x y u v : X)
@@ -116,7 +121,7 @@ private theorem no_exchange (p q : X → ℝ) (H : Finset (Finset X))
   refine sum_lt_sum ?_ ⟨C, hC, ?_⟩
   · intro D hD
     rw [gain]
-    rcases lam C hC D hD with h | h | h
+    rcases lam C hC D hD with h | h | h | h
     · simp only [h hx, h hv, true_and, and_true]
       by_cases a : u ∈ D <;> by_cases b : y ∈ D <;> simp [a, b]
       linarith
@@ -128,14 +133,18 @@ private theorem no_exchange (p q : X → ℝ) (H : Finset (Finset X))
       have hv' := Finset.disjoint_left.mp h hv
       simp [hx', hv']
       split <;> linarith
+    · have hy' := (h y).resolve_left hy
+      have hu' := (h u).resolve_left hu
+      by_cases a : x ∈ D <;> by_cases b : v ∈ D <;> simp [hy', hu', a, b]
+      linarith
   · rw [gain]
     simp [hx, hy, hu, hv, hr]
 
 
-/-- A common coupling saturates the sharp overlap bound on every laminar cell. -/
-theorem laminar_transport (p q : X → ℝ) (hp : ∀ x, 0 ≤ p x) (hq : ∀ x, 0 ≤ q x)
+/-- One coupling simultaneously saturates all pairwise compatible splits. -/
+theorem compatible_transport (p q : X → ℝ) (hp : ∀ x, 0 ≤ p x) (hq : ∀ x, 0 ≤ q x)
     (hP : ∑ x, p x = 1) (hQ : ∑ x, q x = 1) (H : Finset (Finset X))
-    (lam : ∀ C ∈ H, ∀ D ∈ H, C ⊆ D ∨ D ⊆ C ∨ _root_.Disjoint C D) :
+    (lam : ∀ C ∈ H, ∀ D ∈ H, SplitCompatible C D) :
     ∃ w, Transport p q w ∧ ∀ C ∈ H, (∑ x ∈ C, ∑ y ∈ C, w x y) =
       min (∑ x ∈ C, p x) (∑ y ∈ C, q y) := by
   obtain ⟨w, hw, opt⟩ := opt_transport p q hp hq hP hQ H
@@ -174,6 +183,20 @@ theorem laminar_transport (p q : X → ℝ) (hp : ∀ x, 0 ≤ p x) (hq : ∀ x,
   intro u _ hu
   exact le_antisymm (le_of_not_gt (no_exchange p q H lam w hw opt C hC x y u v hx hy hu hv hxy))
     (hw.1 u v)
+
+
+/-- A common coupling saturates the sharp overlap bound on every laminar cell. -/
+theorem laminar_transport (p q : X → ℝ) (hp : ∀ x, 0 ≤ p x) (hq : ∀ x, 0 ≤ q x)
+    (hP : ∑ x, p x = 1) (hQ : ∑ x, q x = 1) (H : Finset (Finset X))
+    (lam : ∀ C ∈ H, ∀ D ∈ H, C ⊆ D ∨ D ⊆ C ∨ _root_.Disjoint C D) :
+    ∃ w, Transport p q w ∧ ∀ C ∈ H, (∑ x ∈ C, ∑ y ∈ C, w x y) =
+      min (∑ x ∈ C, p x) (∑ y ∈ C, q y) := by
+  apply compatible_transport p q hp hq hP hQ H
+  intro C hC D hD
+  rcases lam C hC D hD with h | h | h
+  · exact Or.inl h
+  · exact Or.inr (Or.inl h)
+  · exact Or.inr (Or.inr (Or.inl h))
 
 
 variable {I Y : Type*} [Fintype Y]
@@ -525,6 +548,190 @@ theorem repeated_sharp (d : ℝ) (hd : 0 ≤ d) (hd' : d ≤ 1) :
       rw [iid_sum]
       simp
 
+
+/-- Four states in the regions 11, 10, 01, 00, respectively. -/
+def Rectangle (C D : Finset X) (a b c d : X) : Prop :=
+  a ∈ C ∧ a ∈ D ∧ b ∈ C ∧ b ∉ D ∧ c ∉ C ∧ c ∈ D ∧ d ∉ C ∧ d ∉ D
+
+omit [Fintype X] in
+theorem incompatible_iff_rectangle (C D : Finset X) :
+    ¬ SplitCompatible C D ↔ ∃ a b c d, Rectangle C D a b c d := by
+  constructor
+  · intro h
+    unfold SplitCompatible at h
+    obtain ⟨h1,h⟩ := not_or.mp h
+    obtain ⟨h2,h⟩ := not_or.mp h
+    obtain ⟨h3,h4⟩ := not_or.mp h
+    obtain ⟨a,ha,ha'⟩ := Finset.not_disjoint_iff.mp h3
+    obtain ⟨b,hb,hb'⟩ := Finset.not_subset.mp h1
+    obtain ⟨c,hc,hc'⟩ := Finset.not_subset.mp h2
+    obtain ⟨d,hd⟩ := not_forall.mp h4
+    exact ⟨a,b,c,d,ha,ha',hb,hb',hc',hc,(not_or.mp hd).1,(not_or.mp hd).2⟩
+  · rintro ⟨a,b,c,d,ha,ha',hb,hb',hc,hc',hd,hd'⟩ (h|h|h|h)
+    · exact hb' (h hb)
+    · exact hc (h hc')
+    · exact Finset.disjoint_left.mp h ha ha'
+    · exact (h d).elim hd hd'
+
+/-- The law of a fair choice of the two named states. -/
+def twoPoint (a d : X) (x : X) : ℝ :=
+  (if x = a then 1/2 else 0) + (if x = d then 1/2 else 0)
+
+private theorem two_law (a d : X) :
+    (∀ x, 0 ≤ twoPoint a d x) ∧ ∑ x, twoPoint a d x = 1 := by
+  constructor
+  · intro x; unfold twoPoint; split_ifs <;> norm_num
+  · simp [twoPoint, sum_add_distrib] <;> norm_num
+
+omit [Fintype X] in
+private theorem two_mass (A : Finset X) (a d : X) (ha : a ∈ A) (hd : d ∉ A) :
+    ∑ x ∈ A, twoPoint a d x = 1/2 := by
+  simp [twoPoint, sum_add_distrib, ha, hd]
+
+private theorem outside_row {a b c d : X} {w : X → X → ℝ}
+    (hw : Transport (twoPoint a d) (twoPoint b c) w)
+    {i : X} (hi : i ≠ a) (hi' : i ≠ d) (j : X) : w i j = 0 := by
+  apply le_antisymm _ (hw.1 i j)
+  have he := single_le_sum (fun y _ => hw.1 i y) (mem_univ j)
+  simpa [hw.2.1, twoPoint, hi, hi'] using he
+
+private theorem outside_col {a b c d : X} {w : X → X → ℝ}
+    (hw : Transport (twoPoint a d) (twoPoint b c) w)
+    {j : X} (hj : j ≠ b) (hj' : j ≠ c) (i : X) : w i j = 0 := by
+  apply le_antisymm _ (hw.1 i j)
+  have he := single_le_sum (fun x _ => hw.1 x j) (mem_univ i)
+  simpa [hw.2.2, twoPoint, hj, hj'] using he
+
+private theorem rect_inside {C D : Finset X} {a b c d : X}
+    (hr : Rectangle C D a b c d) {w : X → X → ℝ}
+    (hw : Transport (twoPoint a d) (twoPoint b c) w) :
+    inside C w = w a b ∧ inside D w = w a c := by
+  obtain ⟨ha,ha',hb,hb',hc,hc',hd,hd'⟩ := hr
+  unfold inside
+  constructor
+  · rw [sum_eq_single_of_mem a ha]
+    · exact sum_eq_single_of_mem b hb fun j hj h => outside_col hw h (fun e => hc (e ▸ hj)) a
+    · intro i hi h
+      exact sum_eq_zero fun j _ => outside_row hw h (fun e => hd (e ▸ hi)) j
+  · rw [sum_eq_single_of_mem a ha']
+    · exact sum_eq_single_of_mem c hc' fun j hj h => outside_col hw (fun e => hb' (e ▸ hj)) h a
+    · intro i hi h
+      exact sum_eq_zero fun j _ => outside_row hw h (fun e => hd' (e ▸ hi)) j
+
+/-- Every coupling of the two diagonal laws has exactly half a unit
+of combined internal mass across the conflicting cells. -/
+theorem rectangle_tradeoff {C D : Finset X} {a b c d : X}
+    (hr : Rectangle C D a b c d) {w : X → X → ℝ}
+    (hw : Transport (twoPoint a d) (twoPoint b c) w) :
+    (∑ i ∈ C, ∑ j ∈ C, w i j) + (∑ i ∈ D, ∑ j ∈ D, w i j) = 1/2 := by
+  obtain ⟨hC,hD⟩ := rect_inside hr hw
+  obtain ⟨ha,_,hb,_,hc,_,hd,_⟩ := hr
+  have had : a ≠ d := fun e => hd (e ▸ ha)
+  have hbc : b ≠ c := fun e => hc (e ▸ hb)
+  change inside C w + inside D w = _
+  rw [hC,hD]
+  calc
+    _ = ∑ j ∈ ({b,c} : Finset X), w a j := by simp [hbc]
+    _ = ∑ j, w a j := sum_subset (subset_univ _) (by
+      intro j _ hj
+      simp only [mem_insert, mem_singleton, not_or] at hj
+      exact outside_col hw hj.1 hj.2 a)
+    _ = _ := by rw [hw.2.1]; simp [twoPoint,had]
+
+
+
+/-- For partitions this is agreement at the sharp overlap bound. Using
+the equality itself allows arbitrary systems of cells as well. -/
+def Saturates (P : Finset (Finset X)) (p q : X → ℝ) (w : X → X → ℝ) : Prop :=
+  (∑ C ∈ P, ∑ i ∈ C, ∑ j ∈ C, w i j) =
+    ∑ C ∈ P, min (∑ i ∈ C, p i) (∑ j ∈ C, q j)
+
+def UniversalAgreement (F : Finset (Finset (Finset X))) : Prop :=
+  ∀ p q : X → ℝ, (∀ x, 0 ≤ p x) → (∀ x, 0 ≤ q x) →
+    (∑ x, p x) = 1 → (∑ x, q x) = 1 →
+      ∃ w, Transport p q w ∧ ∀ P ∈ F, Saturates P p q w
+
+theorem saturates_iff {p q : X → ℝ} {w : X → X → ℝ} (hw : Transport p q w)
+    (P : Finset (Finset X)) :
+    Saturates P p q w ↔ ∀ C ∈ P, (∑ i ∈ C, ∑ j ∈ C, w i j) =
+      min (∑ i ∈ C, p i) (∑ j ∈ C, q j) := by
+  have h (C : Finset X) : inside C w ≤ min (∑ i ∈ C, p i) (∑ j ∈ C, q j) := by
+    unfold inside
+    apply le_min
+    · apply sum_le_sum
+      intro i _
+      rw [← hw.2.1 i]
+      exact sum_le_sum_of_subset_of_nonneg (subset_univ _) (fun j _ _ => hw.1 i j)
+    · rw [sum_comm]
+      apply sum_le_sum
+      intro j _
+      rw [← hw.2.2 j]
+      exact sum_le_sum_of_subset_of_nonneg (subset_univ _) (fun i _ _ => hw.1 i j)
+  constructor
+  · intro he C hc
+    apply le_antisymm (h C)
+    by_contra! hl
+    exact (sum_lt_sum (fun D _ => h D) ⟨C,hc,hl⟩).ne he
+  · exact fun h' => sum_congr rfl h'
+
+/-- A rectangle already precludes agreement optimality for its two partitions. -/
+theorem rectangle_obstruction {P Q : Finset (Finset X)} {C D : Finset X}
+    (hC : C ∈ P) (hD : D ∈ Q) {a b c d : X} (hr : Rectangle C D a b c d) :
+    ¬ ∃ w, Transport (twoPoint a d) (twoPoint b c) w ∧
+      Saturates P (twoPoint a d) (twoPoint b c) w ∧
+      Saturates Q (twoPoint a d) (twoPoint b c) w := by
+  rintro ⟨w,hw,hp,hq⟩
+  have h := rectangle_tradeoff hr hw
+  obtain ⟨ha,ha',hb,hb',hc,hc',hd,hd'⟩ := hr
+  have he : twoPoint b c = twoPoint c b := by
+    funext x
+    exact add_comm _ _
+  rw [(saturates_iff hw P).mp hp C hC, (saturates_iff hw Q).mp hq D hD,
+    two_mass C a d ha hd, two_mass D a d ha' hd', two_mass C b c hb hc, he,
+    two_mass D c b hc' hb', min_self] at h
+  norm_num at h
+
+/-- Universal simultaneous maximality is exactly compatibility of all cell
+splits. No assumption of a total refinement order is required. -/
+theorem universal_agreement_iff (F : Finset (Finset (Finset X))) :
+    UniversalAgreement F ↔
+      ∀ P ∈ F, ∀ Q ∈ F, ∀ C ∈ P, ∀ D ∈ Q, SplitCompatible C D := by
+  constructor
+  · intro h P hP Q hQ C hC D hD
+    by_contra hn
+    obtain ⟨a,b,c,d,hr⟩ := (incompatible_iff_rectangle C D).mp hn
+    obtain ⟨w,hw,hs⟩ := h _ _ (two_law a d).1 (two_law b c).1
+      (two_law a d).2 (two_law b c).2
+    exact rectangle_obstruction hC hD hr ⟨w,hw,hs P hP,hs Q hQ⟩
+  · intro h p q hp hq hP hQ
+    let H := F.biUnion id
+    have hc : ∀ C ∈ H, ∀ D ∈ H, SplitCompatible C D := by
+      intro C hC D hD
+      obtain ⟨P,hp',hc⟩ := mem_biUnion.mp hC
+      obtain ⟨Q,hq',hd⟩ := mem_biUnion.mp hD
+      exact h P hp' Q hq' C hc D hd
+    obtain ⟨w,hw,hs⟩ := compatible_transport p q hp hq hP hQ H hc
+    exact ⟨w,hw,fun P hP' => (saturates_iff hw P).mpr fun C hC =>
+      hs C (mem_biUnion.mpr ⟨P,hP',hC⟩)⟩
+
+/-- Testing only pairs of partitions and pairs of fair two-point laws suffices. -/
+theorem fair_pair_test (F : Finset (Finset (Finset X))) :
+    UniversalAgreement F ↔ ∀ P ∈ F, ∀ Q ∈ F, ∀ a b c d : X,
+      ∃ w, Transport (twoPoint a d) (twoPoint b c) w ∧
+        Saturates P (twoPoint a d) (twoPoint b c) w ∧
+        Saturates Q (twoPoint a d) (twoPoint b c) w := by
+  constructor
+  · intro h P hP Q hQ a b c d
+    obtain ⟨w,hw,hs⟩ := h _ _ (two_law a d).1 (two_law b c).1
+      (two_law a d).2 (two_law b c).2
+    exact ⟨w,hw,hs P hP,hs Q hQ⟩
+  · intro h
+    apply (universal_agreement_iff F).mpr
+    intro P hP Q hQ C hC D hD
+    by_contra hn
+    obtain ⟨a,b,c,d,hr⟩ := (incompatible_iff_rectangle C D).mp hn
+    exact rectangle_obstruction hC hD hr (h P hP Q hQ a b c d)
+
 #print axioms laminar_transport
 #print axioms variation_report
 #print axioms lossless_iff
@@ -536,5 +743,12 @@ theorem repeated_sharp (d : ℝ) (hd : 0 ≤ d) (hd' : d ≤ 1) :
 #print axioms crossing_tradeoff
 #print axioms crossing_attain
 #print axioms repeated_sharp
+#print axioms compatible_transport
+#print axioms incompatible_iff_rectangle
+#print axioms rectangle_tradeoff
+#print axioms saturates_iff
+#print axioms rectangle_obstruction
+#print axioms universal_agreement_iff
+#print axioms fair_pair_test
 end
 end FiniteReporting
