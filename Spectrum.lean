@@ -547,7 +547,7 @@ theorem mixed_sum (B : Finset (Perm S)) (a k : S → ℕ) :
       B.card * (Fintype.card α - ∑ x, a x).choose (S.card + ∑ x, k x) *
         Nat.factorial (Fintype.card α - S.card) := by
   induction hn : Fintype.card α - ∑ x, a x using Nat.strong_induction_on generalizing a k with
-  | h n ih =>
+  | ind n ih =>
     by_cases hz : ∀ x, k x = 0
     · have he := tail_card S B a
       rw [Nat.card_eq_fintype_card, Fintype.card_subtype] at he
@@ -560,7 +560,7 @@ theorem mixed_sum (B : Finset (Perm S)) (a k : S → ℕ) :
     obtain ⟨i, hi⟩ := hz
     have hpos : 0 < k i := Nat.pos_of_ne_zero hi
     by_cases h0 : n = 0
-    · subst n
+    · rw [h0] at hn ⊢
       have hs : 0 < S.card := card_pos.mpr ⟨i.val, i.property⟩
       rw [Nat.choose_eq_zero_of_lt (by omega), mul_zero, zero_mul]
       apply sum_eq_zero
@@ -594,10 +594,115 @@ theorem mixed_sum (B : Finset (Perm S)) (a k : S → ℕ) :
     simp_rw [step, split_if]
     rw [sum_add_distrib, ih1, ih2, ← add_mul, ← mul_add]
     rw [hl, ← Nat.add_assoc]
-    congr 2
-    exact (by simpa only [Nat.sub_add_cancel (show 1 ≤ n by omega)] using
-      (Nat.choose_succ_succ' (n - 1) (S.card + ∑ x, l x)).symm)
+    have hp := Nat.choose_succ_succ' (n - 1) (S.card + ∑ x, l x)
+    rw [Nat.sub_add_cancel (show 1 ≤ n by omega)] at hp
+    rw [hp]
+
+
+/-- Uniform expectation of every thresholded mixed binomial moment. -/
+theorem mixed_expect (B : Finset (Perm S)) (a k : S → ℕ) :
+    (𝔼 p : Perm α, (if p.firstReturnPerm S ∈ B then
+      ((∏ x, excessScore (p.firstReturnTime S x) (a x) (k x) : ℕ) : ℚ) else 0)) =
+    ((B.card * (Fintype.card α - ∑ x, a x).choose (S.card + ∑ x, k x) *
+        Nat.factorial (Fintype.card α - S.card) : ℕ) : ℚ) /
+      Nat.factorial (Fintype.card α) := by
+  rw [Fintype.expect_eq_sum_div_card, Fintype.card_perm, ← mixed_sum S B a k]
+  rw [Nat.cast_sum]
+  congr 1
+  apply sum_congr rfl
+  intro p _
+  split <;> simp
+
+theorem joint_tail (B : Finset (Perm S)) (a : S → ℕ) :
+    (𝔼 p : Perm α, if p.firstReturnPerm S ∈ B ∧ (∀ x, a x < p.firstReturnTime S x)
+      then (1 : ℚ) else 0) =
+    ((B.card * (Fintype.card α - ∑ x, a x).choose S.card *
+        Nat.factorial (Fintype.card α - S.card) : ℕ) : ℚ) /
+      Nat.factorial (Fintype.card α) := by
+  rw [Fintype.expect_eq_sum_div_card, Fintype.card_perm, ← tail_card S B a,
+    Nat.card_eq_fintype_card, Fintype.card_subtype, ← sum_filter]
+  simp
+
+omit [Fintype α] in
+private theorem box_identity (t u : S → ℕ) (ht : ∀ x, 0 < t x) :
+    (if ∀ x, t x ≤ u x then (1 : ℚ) else 0) =
+      ∑ T ∈ (univ : Finset S).powerset, (-1 : ℚ) ^ T.card *
+        (if ∀ x, (if x ∈ T then u x else 0) < t x then 1 else 0) := by
+  let f : S → ℚ := fun x => if u x < t x then 1 else 0
+  have hprod (T : Finset S) : (∏ x ∈ T, f x) =
+      if ∀ x, (if x ∈ T then u x else 0) < t x then 1 else 0 := by
+    split
+    · rename_i h
+      apply prod_eq_one
+      intro x hx
+      have hx' := h x
+      rw [ite_eq_left hx] at hx'
+      exact ite_eq_left hx'
+    · rename_i h
+      push Not at h
+      obtain ⟨x, hx⟩ := h
+      by_cases hm : x ∈ T
+      · rw [ite_eq_left hm] at hx
+        exact prod_eq_zero hm (ite_eq_right (not_lt.mpr hx))
+      · rw [ite_eq_right hm] at hx
+        exact (not_lt.mpr hx (ht x)).elim
+  have hleft : (if ∀ x, t x ≤ u x then (1 : ℚ) else 0) =
+      ∏ x, ((1 : ℚ) - f x) := by
+    split
+    · rename_i h
+      exact (prod_eq_one fun x _ => by simp [f, h x]).symm
+    · rename_i h
+      push Not at h
+      obtain ⟨x, hx⟩ := h
+      exact (prod_eq_zero (mem_univ x) (by simp [f, hx])).symm
+  rw [hleft, Finset.prod_sub (fun _ => (1 : ℚ)) f]
+  simp only [prod_const_one, mul_one, hprod]
+
+/-- Full multivariate CDF, including simultaneous restrictions on the induced permutation. -/
+theorem joint_cdf (B : Finset (Perm S)) (u : S → ℕ) :
+    (𝔼 p : Perm α, if p.firstReturnPerm S ∈ B ∧ (∀ x, p.firstReturnTime S x ≤ u x)
+      then (1 : ℚ) else 0) =
+    ∑ T ∈ (univ : Finset S).powerset, (-1 : ℚ) ^ T.card *
+      (((B.card * (Fintype.card α - ∑ x ∈ T, u x).choose S.card *
+        Nat.factorial (Fintype.card α - S.card) : ℕ) : ℚ) /
+        Nat.factorial (Fintype.card α)) := by
+  have point (p : Perm α) :
+      (if p.firstReturnPerm S ∈ B ∧ (∀ x, p.firstReturnTime S x ≤ u x)
+        then (1 : ℚ) else 0) =
+      ∑ T ∈ (univ : Finset S).powerset, (-1 : ℚ) ^ T.card *
+        (if p.firstReturnPerm S ∈ B ∧
+          (∀ x, (if x ∈ T then u x else 0) < p.firstReturnTime S x) then 1 else 0) := by
+    by_cases h : p.firstReturnPerm S ∈ B
+    · simp only [h, true_and]
+      exact box_identity S _ _ (p.firstReturnTime_pos S)
+    · simp [h]
+  rw [Fintype.expect_eq_sum_div_card]
+  simp_rw [point]
+  rw [sum_comm, sum_div]
+  apply sum_congr rfl
+  intro T _
+  rw [← mul_sum, mul_div_assoc]
+  have h := joint_tail S B (fun x => if x ∈ T then u x else 0)
+  have he : (∑ x, if x ∈ T then u x else 0) = ∑ x ∈ T, u x := by
+    rw [← sum_filter]
+    simp
+  rw [Fintype.expect_eq_sum_div_card, he] at h
+  rw [h]
+
+theorem longest_return_cdf (k : ℕ) :
+    (𝔼 p : Perm α, if univ.sup (p.firstReturnTime S) ≤ k then (1 : ℚ) else 0) =
+    ∑ T ∈ (univ : Finset S).powerset, (-1 : ℚ) ^ T.card *
+      (((Nat.factorial S.card * (Fintype.card α - T.card * k).choose S.card *
+        Nat.factorial (Fintype.card α - S.card) : ℕ) : ℚ) /
+        Nat.factorial (Fintype.card α)) := by
+  simpa only [Finset.sup_le_iff, mem_univ, forall_true_left, true_and, card_univ,
+    Fintype.card_perm, Fintype.card_coe, sum_const, smul_eq_mul] using
+    joint_cdf S univ (fun _ => k)
 
 #print axioms tail_card
 #print axioms mixed_sum
+#print axioms mixed_expect
+#print axioms joint_tail
+#print axioms joint_cdf
+#print axioms longest_return_cdf
 end Equiv.Perm
