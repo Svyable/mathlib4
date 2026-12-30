@@ -2256,7 +2256,7 @@ end Blocks
 section Fracture
 omit [Fintype Y] [DecidableEq I]
 
-/-- Losing one matching edge changes at least four partner lists. -/
+/- Losing one matching edge changes at least four partner lists. -/
 omit [Fintype I] in
 theorem broken_edge (f g : X → Y)
     (hf : ∀ x, (fiber f (f x)).card = 2) (hg : ∀ x, (fiber g (g x)).card = 2)
@@ -2310,11 +2310,12 @@ theorem shared_edge_bound (F G : I → X → Y) (hg : Latin G)
     rw [card_sdiff_of_subset (subset_univ _)]
     simp [ne]
   have hsk : Fintype.card I - 3 ≤ (S \ K).card := by
-    rw [card_sdiff_of_subset (filter_subset _ _ : K ⊆ S)]
+    have sub : K ⊆ S := filter_subset _ _
+    rw [card_sdiff_of_subset sub]
     omega
   have sub : 8 * (Fintype.card I - 3) ≤ ∑ r ∈ S, rowCost (F r) (G r) := by
     calc
-      _ ≤ ∑ _r ∈ S \ K, 8 := by rw [sum_const,nsmul_eq_mul]; omega
+      _ ≤ ∑ _r ∈ S \ K, 8 := by rw [sum_const,nsmul_eq_mul]; norm_cast; omega
       _ ≤ ∑ r ∈ S \ K, rowCost (F r) (G r) := by
         refine sum_le_sum fun r hr => broken_edge _ _ (hf r) (hg.cell r) hab (e r) ?_
         exact fun h => (mem_sdiff.mp hr).2 (mem_filter.mpr ⟨(mem_sdiff.mp hr).1,h⟩)
@@ -2350,12 +2351,12 @@ theorem perfect (i : Idx m) (x : Space m) :
 theorem exact_price : (price (@family m _) : ℝ) = 1 - 1 / (m : ℝ) := by
   apply le_antisymm
   · apply (sharp _ _).mp
-    have h := report_count_bound (@row m _)
+    have h := report_count_bound (@row m)
     rw [Fintype.card_fin] at h
     intro p q hp hq
     obtain ⟨w,hw,hw'⟩ := h p q hp hq
     exact ⟨w,hw,fun i => hw' (i.getD 0)⟩
-  · have ht : Trade (@row m _) (spread (fun a : Fin m => (true,some a)))
+  · have ht : Trade (@row m) (spread (fun a : Fin m => (true,some a)))
         (spread (fun a : Fin m => (false,some a))) := by
       refine square_trade _ _ (fun i a => i+a) (fun i => (Equiv.addLeft i).bijective)
         (fun a => (Equiv.addRight a).bijective) ?_
@@ -2375,8 +2376,61 @@ theorem lower (G : Idx m → Space m → Idx m) (hg : Latin G) :
   change 2 * Fintype.card (Space m) ≤ rowCost (family none) (G none) +
     rowCost (family (some 0)) (G (some 0)) at h2
   simp only [Space,Idx,Fintype.card_prod,Fintype.card_bool,Fintype.card_option,Fintype.card_fin] at h h2
-  unfold edits
+  unfold edits Space Idx
   omega
+
+end Pinned
+
+
+namespace Pinned
+
+/-- The conjectured right hand side after clearing the n² normalization. -/
+noncomputable def scale {m : ℕ} (F : Idx m → Space m → Idx m) : ℝ :=
+  ((m : ℝ) + 1)^3 * ((1 - 1 / ((m : ℝ) + 1)) - price F)
+
+theorem scale_le {m : ℕ} [NeZero m] {F : Idx m → Space m → Idx m}
+    (hp : 1 - 1 / (m : ℝ) ≤ price F) : scale F ≤ (m : ℝ) + 3 := by
+  have h : (1 : ℝ) ≤ m := by exact_mod_cast (Nat.one_le_iff_ne_zero.mpr (NeZero.ne m))
+  have h1 : 0 < (m : ℝ) := by linarith
+  have h2 : 0 < (m : ℝ) + 1 := by linarith
+  have a := mul_div_cancel₀ (1 : ℝ) h1.ne'
+  have b := mul_div_cancel₀ (1 : ℝ) h2.ne'
+  unfold scale
+  apply le_of_mul_le_mul_left _ h1
+  have he : (m : ℝ) * (((m : ℝ)+1)^3 * (1 / (m : ℝ) - 1 / ((m : ℝ)+1))) =
+      ((m : ℝ)+1)^2 := by
+    calc
+      _ = ((m : ℝ)+1)^3 * (m * (1 / (m : ℝ))) -
+          m * ((m : ℝ)+1)^2 * (((m : ℝ)+1) * (1 / ((m : ℝ)+1))) := by ring
+      _ = _ := by rw [a,b]; ring
+  refine le_trans (mul_le_mul_of_nonneg_left
+    (mul_le_mul_of_nonneg_left (show 1 - 1 / ((m : ℝ)+1) - price F ≤
+      1 / (m : ℝ) - 1 / ((m : ℝ)+1) by linarith) (pow_nonneg h2.le 3)) h1.le) ?_
+  rw [he]
+  linarith
+
+theorem refute_two (m : ℕ) [NeZero m] (hm : 4 ≤ m)
+    (G : Idx m → Space m → Idx m) (hg : Latin G) :
+    2 * scale (@family m _) < edits family G := by
+  have hu := scale_le (@exact_price m _).ge
+  have hl : 6 * (m : ℝ) ≤ (edits family G : ℝ) + 6 := by exact_mod_cast lower G hg
+  have h4 : (4 : ℝ) ≤ m := by exact_mod_cast hm
+  linarith
+
+theorem necessary_six (C : ℝ) (hc : 0 ≤ C) (h : C < 6) (N : ℕ) :
+    ∃ m : ℕ, ∃ inst : NeZero m, N < m ∧
+      ∀ G : Idx m → Space m → Idx m, Latin G →
+        C * scale (@family m inst) < edits (@family m inst) G := by
+  obtain ⟨m,hm⟩ := exists_nat_gt (max (N : ℝ) ((6 + 3*C) / (6-C)))
+  have hn : (N : ℝ) < m := (le_max_left _ _).trans_lt hm
+  have hn' : N < m := by exact_mod_cast hn
+  let inst : NeZero m := ⟨by omega⟩
+  refine ⟨m,inst,hn',?_⟩
+  intro G hg
+  have ht := (div_lt_iff₀ (sub_pos.mpr h)).mp ((le_max_right _ _).trans_lt hm)
+  have hu := mul_le_mul_of_nonneg_left (scale_le (@exact_price m _).ge) hc
+  have hl : 6 * (m : ℝ) ≤ (edits family G : ℝ) + 6 := by exact_mod_cast lower G hg
+  linarith
 
 end Pinned
 
@@ -2385,6 +2439,9 @@ end Pinned
 #print axioms Pinned.perfect
 #print axioms Pinned.exact_price
 #print axioms Pinned.lower
+#print axioms Pinned.scale_le
+#print axioms Pinned.refute_two
+#print axioms Pinned.necessary_six
 #print axioms partner_capacity
 #print axioms matching_diameter
 #print axioms Blocks.target_latin
