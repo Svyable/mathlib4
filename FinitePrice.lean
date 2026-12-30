@@ -2434,6 +2434,126 @@ theorem necessary_six (C : ℝ) (hc : 0 ≤ C) (h : C < 6) (N : ℕ) :
 
 end Pinned
 
+
+section Triangle
+omit [Fintype I] [Fintype Y] [DecidableEq I] [DecidableEq X] in
+theorem row_triangle (f g h : X → Y) : rowCost f h ≤ rowCost f g + rowCost g h := by
+  classical
+  unfold rowCost
+  rw [← sum_add_distrib]
+  apply sum_le_sum
+  intro x _
+  refine le_trans (card_le_card ?_) (card_union_le (changed f g x) (changed g h x))
+  intro y hy
+  rw [mem_union,mem_changed,mem_changed]
+  rw [mem_changed] at hy
+  by_contra! hn
+  exact hy (hn.1.trans hn.2)
+end Triangle
+
+namespace Pinned
+variable {m : ℕ} [NeZero m]
+
+def exchange (x : Space m) : Idx m :=
+  if x.1 then Equiv.swap none (some 0) x.2 else x.2
+
+def varied (i : Idx m) : Space m → Idx m := i.elim exchange row
+
+theorem varied_perfect (i : Idx m) (x : Space m) :
+    (fiber (varied i) (varied i x)).card = 2 := by
+  cases i with
+  | some a => exact perfect (some a) x
+  | none =>
+    let s : Equiv.Perm (Idx m) := Equiv.swap none (some 0)
+    have cell (y : Idx m) : fiber exchange y = {(false,y),(true,s.symm y)} := by
+      ext z
+      rcases z with ⟨b,t⟩
+      cases b <;> simp [fiber,exchange,Equiv.eq_symm_apply,s]
+    change (fiber exchange (exchange x)).card = 2
+    rw [cell]
+    simp
+
+theorem distinct (i j : Idx m)
+    (h : ∀ x y, varied i x = varied i y ↔ varied j x = varied j y) : i = j := by
+  cases i with
+  | none =>
+    cases j with
+    | none => rfl
+    | some b =>
+      have he := h (true,none) (false,none)
+      simp [varied,exchange,row] at he
+  | some a =>
+    cases j with
+    | none =>
+      have he := h (true,none) (false,none)
+      simp [varied,exchange,row] at he
+    | some b =>
+      have he := h (true,some 0) (false,some a)
+      simpa [varied,row,eq_comm] using he
+
+private theorem exchange_cost (m : ℕ) [NeZero m] :
+    rowCost (@family m _ none) (varied none) ≤ 8 := by
+  have hu (b : Bool) (a : Idx m) :
+      (changed (family none) (varied none) (b,a)).card ≤
+        (if a = none then 2 else 0) + (if a = some 0 then 2 else 0) := by
+    rw [mismatch _ _ _ (perfect none (b,a)) (varied_perfect none (b,a))]
+    by_cases ha : a = none
+    · rw [ite_eq_left ha]; split_ifs <;> omega
+    by_cases hb : a = some 0
+    · rw [ite_eq_left hb]; split_ifs <;> omega
+    have eq (y : Space m) : family none y = family none (b,a) ↔
+        varied none y = varied none (b,a) := by
+      have fixed : Equiv.swap none (some 0) a = a := Equiv.swap_apply_of_ne_of_ne ha hb
+      have id0 (x : Space m) : family none x = x.2 := by
+        rcases x with ⟨u,t⟩
+        cases u <;> cases t <;> simp [family,row]
+      rw [id0,id0]
+      rcases y with ⟨u,t⟩
+      have he : Equiv.swap none (some 0) t = a ↔ t = a := by
+        calc
+          _ ↔ Equiv.swap none (some 0) t = Equiv.swap none (some 0) a := by rw [fixed]
+          _ ↔ _ := (Equiv.swap none (some 0)).injective.eq_iff
+      cases b <;> cases u <;> simp [varied,exchange,fixed,he]
+    rw [ite_eq_left eq]
+    exact Nat.zero_le _
+  unfold rowCost
+  rw [Fintype.sum_prod_type]
+  refine (sum_le_sum fun b _ => sum_le_sum fun a _ => hu b a).trans ?_
+  simp [sum_add_distrib]
+
+theorem varied_lower (G : Idx m → Space m → Idx m) (hg : Latin G) :
+    6 * m ≤ edits varied G + 10 := by
+  have h := lower G hg
+  have ht : rowCost (family none) (G none) ≤ 8 + rowCost (varied none) (G none) :=
+    (row_triangle _ _ _).trans (Nat.add_le_add_right (exchange_cost m) _)
+  unfold edits at h ⊢
+  rw [Fintype.sum_option] at h ⊢
+  have eq (i : Fin m) : varied (some i) = family (some i) := rfl
+  simp_rw [eq]
+  omega
+
+theorem varied_price (m : ℕ) [NeZero m] : 1 - 1 / (m : ℝ) ≤ price (@varied m _) := by
+  have hi : Included (@family m _) (@varied m _) :=
+    fun i => ⟨some (i.getD 0),fun _ _ => Iff.rfl⟩
+  rw [← exact_price]
+  exact_mod_cast price_mono hi
+
+theorem distinct_barrier (C : ℝ) (hc : 0 ≤ C) (h : C < 6) (N : ℕ) :
+    ∃ m : ℕ, ∃ inst : NeZero m, N < m ∧
+      ∀ G : Idx m → Space m → Idx m, Latin G →
+        C * scale (@varied m inst) < edits (@varied m inst) G := by
+  obtain ⟨m,hm⟩ := exists_nat_gt (max (N : ℝ) ((10 + 3*C) / (6-C)))
+  have hn : (N : ℝ) < m := (le_max_left _ _).trans_lt hm
+  have hn' : N < m := by exact_mod_cast hn
+  let inst : NeZero m := ⟨by omega⟩
+  refine ⟨m,inst,hn',?_⟩
+  intro G hg
+  have ht := (div_lt_iff₀ (sub_pos.mpr h)).mp ((le_max_right _ _).trans_lt hm)
+  have hu := mul_le_mul_of_nonneg_left (scale_le (varied_price m)) hc
+  have hl : 6 * (m : ℝ) ≤ (edits varied G : ℝ) + 10 := by exact_mod_cast varied_lower G hg
+  linarith
+end Pinned
+
 #print axioms broken_edge
 #print axioms shared_edge_bound
 #print axioms Pinned.perfect
@@ -2442,6 +2562,12 @@ end Pinned
 #print axioms Pinned.scale_le
 #print axioms Pinned.refute_two
 #print axioms Pinned.necessary_six
+#print axioms row_triangle
+#print axioms Pinned.varied_perfect
+#print axioms Pinned.distinct
+#print axioms Pinned.varied_lower
+#print axioms Pinned.varied_price
+#print axioms Pinned.distinct_barrier
 #print axioms partner_capacity
 #print axioms matching_diameter
 #print axioms Blocks.target_latin
