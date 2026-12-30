@@ -1617,12 +1617,13 @@ theorem parity_separation :
   let r : ℝ := 2 / (Fintype.card X : ℝ)
   let p (x : X) := if bit x = 0 then r else 0
   let q (x : X) := if bit x = 0 then 0 else r
-  let e (i : I) : X ≃ X := Equiv.addRight (Pi.single i (1 : Fin 2))
+  let mask := fun i j : I => if j = i then (1 : Fin 2) else 0
+  let e (i : I) : X ≃ X := Equiv.addRight (mask i)
   have flip (i : I) (x : X) : q (e i x) = p x := by
     have hb : bit (e i x) = bit x + 1 := by
-      change (∑ j, (x j + Pi.single i (1 : Fin 2) j)) = _
+      change (∑ j, (x j + mask i j)) = _
       rw [sum_add_distrib]
-      simp [Pi.single_apply,bit]
+      simp [mask,bit]
     have hd : bit x = 0 ∨ bit x = 1 := by omega
     unfold q p
     rw [hb]
@@ -1653,13 +1654,17 @@ theorem parity_separation :
     · intro y
       have h := flip i ((e i).symm y)
       rw [Equiv.apply_symm_apply] at h
-      simp only [W,Equiv.eq_symm_apply,sum_ite_eq',mem_univ,ite_true]
-      exact h.symm
+      rw [sum_eq_single_of_mem ((e i).symm y) (mem_univ _)]
+      · simpa [W] using h.symm
+      · intro x _ hx
+        have ne : e i x ≠ y := fun hxy => hx ((e i).injective
+          (hxy.trans ((e i).apply_symm_apply y).symm))
+        exact ite_eq_right ne
   let F := fun i (x : X) => x i
   have agree (i j : I) (h : j ≠ i) : agreement (F j) (W i) = 1 := by
     have he (x : X) : F j (e i x) = F j x := by
-      change x j + Pi.single i (1 : Fin 2) j = x j
-      simp [h]
+      change x j + mask i j = x j
+      simp [mask,h]
     unfold agreement
     rw [← hp.2]
     apply sum_congr rfl
