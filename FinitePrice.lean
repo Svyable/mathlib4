@@ -1312,7 +1312,7 @@ omit [DecidableEq X] [DecidableEq I] [DecidableEq Y]
 private theorem dilute [Nonempty I] {F : I → X → Y} {p q : X → ℝ}
     (h : Trade F p q) (z : X) (hz : ∀ i y, 0 < q y → F i z ≠ F i y)
     (c : ℝ) (hc : 0 ≤ c) (hc' : c ≤ 1) :
-    ∃ p', Law p' ∧ (∀ i, attainable (F i) p' q = c) ∧
+    ∃ p', (c = 1 → p' = p) ∧ Law p' ∧ (∀ i, attainable (F i) p' q = c) ∧
       Challenges F p' q (c * (1 - 1 / (Fintype.card I : ℝ))) := by
   let r := fun x => c * p x + if z = x then 1 - c else 0
   have hr : Law r := by
@@ -1346,7 +1346,7 @@ private theorem dilute [Nonempty I] {F : I → X → Y} {p q : X → ℝ}
     simp_rw [aux]
     rw [← mul_sum,(law_marginal (F i) h.2.1).2,mul_one]
   have hn : 0 < (Fintype.card I : ℝ) := by exact_mod_cast (Fintype.card_pos (α := I))
-  refine ⟨r,hr,opt,fun _ => 1,fun _ => zero_le_one,by simpa using hn,?_⟩
+  refine ⟨r,by intro e; ext x; simp [r,e],hr,opt,fun _ => 1,fun _ => zero_le_one,by simpa using hn,?_⟩
   intro w hw
   have localBound (x y : X) :
       (∑ i, if F i x = F i y then w x y else 0) ≤ if z = x then 0 else w x y := by
@@ -1389,7 +1389,7 @@ private theorem dilute [Nonempty I] {F : I → X → Y} {p q : X → ℝ}
 
 /-- Sharpness at every scale. The extra state reports a fresh label on every test. -/
 theorem stability_sharp (n : ℕ) [NeZero n] (c : ℝ) (hc : 0 ≤ c) (hc' : c ≤ 1) :
-    ∃ (F : Fin n → Option (Bool × Fin n) → Option (Fin n)) p q, Law p ∧ Law q ∧
+    ∃ (F : Fin n → Option (Bool × Fin n) → Option (Fin n)), ∃ p q, Law p ∧ Law q ∧
       (∀ i, variation (marginal (F i) p - marginal (F i) q) = 1 - c) ∧
       Challenges F p q (c * (1 - 1 / (n : ℝ))) ∧
       ∀ ε : ℝ, Within F p q ε ↔ c * (1 - 1 / (n : ℝ)) ≤ ε := by
@@ -1405,7 +1405,7 @@ theorem stability_sharp (n : ℕ) [NeZero n] (c : ℝ) (hc : 0 ≤ c) (hc' : c �
     cases y with
     | none => simp [spread,v] at hy
     | some y => simp [F]
-  obtain ⟨p,hp,opt,hch⟩ := dilute ht none hz c hc hc'
+  obtain ⟨p,_,hp,opt,hch⟩ := dilute ht none hz c hc hc'
   rw [Fintype.card_fin] at hch
   have hq := ht.2.1
   refine ⟨F,p,spread v,hp,hq,fun i => ?_,hch,fun ε => ⟨?_,?_⟩⟩
@@ -1444,12 +1444,86 @@ theorem stability_sharp (n : ℕ) [NeZero n] (c : ℝ) (hc : 0 ≤ c) (hc' : c �
     linarith only [mul_le_mul_of_nonneg_right hm' hc]
 end Dilution
 
+
+/-- Three reports at the two-report ceiling. The extra report separates the
+two sides completely, so the strict hypothesis in stability is essential. -/
+theorem boundary_failure :
+    ∃ (G : Option (Fin 2) → Option (Bool × Fin 2) → Option (Fin 2)), ∃ p q,
+      Law p ∧ Law q ∧ Challenges G p q (1/2) ∧
+      (∑ i, variation (marginal (G i) p - marginal (G i) q)) = 1 := by
+  let F := fun i : Fin 2 => Option.map (cyclicReports 2 i)
+  let u := fun a : Fin 2 => some (true,a)
+  let v := fun a : Fin 2 => some (false,a)
+  have ht : Trade F (spread u) (spread v) := by
+    refine square_trade u v (fun i a => i + a) (fun i => (Equiv.addLeft i).bijective)
+      (fun a => (Equiv.addRight a).bijective) ?_
+    intro i a b
+    simp [u,v,F,cyclicReports]
+  let p := spread u
+  let q := spread v
+  let f : Option (Bool × Fin 2) → Option (Fin 2) := fun x =>
+    if 0 < p x then some 0 else none
+  let G : Option (Fin 2) → Option (Bool × Fin 2) → Option (Fin 2) :=
+    fun i => i.elim f F
+  have hd (x) (hx : 0 < p x) : q x = 0 := by
+    rcases (ht.2.1.1 x).eq_or_lt with hy|hy
+    · exact hy.symm
+    exact (zero_ne_one (ht.2.2.2 x x hx hy 0 1 rfl rfl)).elim
+  have sep : attainable f p q = 0 := by
+    apply sum_eq_zero
+    intro y _
+    by_cases e : y = some 0
+    · have eq : marginal f q y = 0 := by
+        apply sum_eq_zero
+        intro x hx
+        have he : f x = some 0 := (mem_filter.mp hx).2.trans e
+        by_cases h : 0 < p x
+        · exact hd x h
+        · simp [f,h] at he
+      rw [eq,min_eq_right ((law_marginal f ht.1).1 _)]
+    · have eq : marginal f p y = 0 := by
+        apply sum_eq_zero
+        intro x hx
+        apply le_antisymm _ (ht.1.1 x)
+        apply le_of_not_gt
+        intro hp
+        exact e ((show f x = y from (mem_filter.mp hx).2).symm.trans (by simp [f,hp]))
+      rw [eq,min_eq_left ((law_marginal f ht.2.1).1 _)]
+  have opt (i) : attainable (F i) p q = 1 := by
+    unfold p q attainable
+    simp only [ht.2.2.1 i,min_self]
+    exact (law_marginal _ ht.2.1).2
+  refine ⟨G,p,q,ht.1,ht.2.1,?_,?_⟩
+  · have hz (i y) (hy : 0 < spread v y) : F i none ≠ F i y := by
+      cases y with
+      | none => simp [spread,v] at hy
+      | some y => simp [F]
+    obtain ⟨r,er,_,_,hc⟩ := dilute ht none hz 1 zero_le_one le_rfl
+    rw [er rfl] at hc
+    obtain ⟨l,hl,hL,h⟩ := hc
+    let m : Option (Fin 2) → ℝ := fun i => i.elim 0 l
+    refine ⟨m,?_,?_,?_⟩
+    · intro i
+      cases i with
+      | none => exact le_rfl
+      | some j => exact hl j
+    · simpa [m,Fintype.sum_option] using hL
+    · intro w hw
+      have ht' := h w hw
+      norm_num [m,G,Fintype.sum_option,p,q] at ht' ⊢
+      exact ht'
+  · have hp : Law p := ht.1
+    have hq : Law q := ht.2.1
+    simp_rw [fun g => tv_eq g hp hq]
+    simp [G,Fintype.sum_option,sep,opt]
+
 #print axioms Trade.latin
 #print axioms Latin.trade
 #print axioms latin_iff
 #print axioms stability
 #print axioms near_extremal
 #print axioms stability_sharp
+#print axioms boundary_failure
 #print axioms rational_adversary
 #print axioms worst_pair
 #print axioms trade_lower
