@@ -2785,7 +2785,7 @@ theorem symbol_inj : Function.Injective (@symbol m) := by
   have he := congrArg Fin.val e
   unfold symbol at he
   apply Fin.ext
-  split_ifs at he <;> (try dsimp only at he) <;> omega
+  split_ifs at he <;> dsimp only at he <;> omega
 
 def lastIndex (m : ℕ) [NeZero m] : Fin m := ⟨m-1,by have := NeZero.ne m; omega⟩
 
@@ -2922,14 +2922,14 @@ theorem core_price (C : Core m) (F : Idx m → Space m → Idx m)
 theorem core_six (C : Core m) (F : Idx m → Space m → Idx m)
     (h : ∀ i, F (some i) = report (Option.map (C.L i)))
     (j : Fin m) (hj : F none = F (some j)) :
-    Latin (repair C) ∧ (edits F (repair C) : ℝ) ≤ 6 * scale F := by
+    Latin (repair C) ∧ (edits F (repair C) : ℝ) ≤ 6 * Pinned.scale F := by
   let : NeZero m := ⟨by have := j.isLt; omega⟩
   have hc : ∀ x, (fiber (F none) (F none x)).card = 2 := by
     rw [hj,h]
     exact report_cell (mapped _ (C.rows j).1)
   have hu := repair_bound C F h hc
-  have hs : scale F = scale (@family m _) := by
-    unfold scale
+  have hs : Pinned.scale F = Pinned.scale (@family m _) := by
+    unfold Pinned.scale
     rw [core_price C F h j hj,exact_price]
   refine ⟨latin_repair C,?_⟩
   rw [hs]
