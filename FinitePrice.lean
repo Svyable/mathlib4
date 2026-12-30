@@ -2564,6 +2564,192 @@ theorem distinct_barrier (C : ℝ) (hc : 0 ≤ C) (h : C < 6) (N : ℕ) :
   linarith
 end Pinned
 
+
+namespace Prolong
+
+open Pinned
+variable {m : ℕ}
+
+/-- The missing row and column have common index r after reordering.
+The permutation d lists the transversal symbols with the missing one at r. -/
+structure Core (m : ℕ) where
+  L : Fin m → Fin m → Fin m
+  rows : ∀ i, Function.Bijective (L i)
+  cols : ∀ a, Function.Bijective fun i => L i a
+  r : Fin m
+  d : Fin m → Fin m
+  inj : Function.Injective d
+  diag : ∀ i, i ≠ r → L i i = d i
+
+def swapIn (f : Fin m → Fin m) (i : Fin m) (a : Idx m) : Idx m :=
+  (Equiv.swap none (some i) a).map f
+
+private theorem mapped (f : Fin m → Fin m) (hf : Function.Injective f) :
+    Function.Bijective (Option.map f) := by
+  apply Finite.injective_iff_bijective.mp
+  rintro (_|x) (_|y) h <;> simp at h ⊢
+  exact hf h
+
+private theorem swapped (f : Fin m → Fin m) (hf : Function.Injective f) (i : Fin m) :
+    Function.Bijective (swapIn f i) :=
+  (mapped f hf).comp (Equiv.swap none (some i)).bijective
+
+def extend (C : Core m) (i a : Idx m) : Idx m :=
+  match i with
+  | none => swapIn C.d C.r a
+  | some j => if j = C.r then a.map (C.L j) else swapIn (C.L j) j a
+
+theorem rows (C : Core m) (i : Idx m) : Function.Bijective (extend C i) := by
+  cases i with
+  | none => exact swapped _ C.inj _
+  | some j =>
+    by_cases h : j = C.r
+    · have e : extend C (some j) = Option.map (C.L j) := by funext a; simp [extend,h]
+      rw [e]
+      exact mapped _ (C.rows j).1
+    · have e : extend C (some j) = swapIn (C.L j) j := by funext a; simp [extend,h]
+      rw [e]
+      exact swapped _ (C.rows j).1 _
+
+def transpose (C : Core m) : Core m :=
+  ⟨fun i a => C.L a i,C.cols,C.rows,C.r,C.d,C.inj,C.diag⟩
+
+private theorem other (f : Fin m → Fin m) (i a : Fin m) (h : a ≠ i) :
+    swapIn f i (some a) = some (f a) := by
+  unfold swapIn
+  rw [Equiv.swap_apply_of_ne_of_ne (by simp) (by simpa using h)]
+  rfl
+
+private theorem boundary (C : Core m) (i : Fin m) :
+    extend C (some i) none = extend C none (some i) := by
+  by_cases h : i = C.r
+  · subst i; simp [extend,swapIn]
+  · simp only [extend,ite_eq_right h,other _ _ _ h]
+    simp [swapIn,C.diag i h]
+
+theorem transpose_eq (C : Core m) (i a : Idx m) :
+    extend C i a = extend (transpose C) a i := by
+  cases i with
+  | none =>
+    cases a with
+    | none => rfl
+    | some j => exact (boundary (transpose C) j).symm
+  | some j =>
+    cases a with
+    | none => exact boundary C j
+    | some b =>
+      by_cases e : j = b
+      · subst b; simp [extend,transpose,swapIn]
+      · simp [extend,transpose,other _ _ _ e,other _ _ _ (Ne.symm e)]
+
+theorem columns (C : Core m) (a : Idx m) :
+    Function.Bijective (fun i => extend C i a) := by
+  rw [show (fun i => extend C i a) = extend (transpose C) a from
+    funext fun i => transpose_eq C i a]
+  exact rows _ _
+
+def report (f : Idx m → Idx m) (x : Space m) := if x.1 then f x.2 else x.2
+
+def repair (C : Core m) (i : Idx m) := report (extend C i)
+
+theorem latin_repair (C : Core m) : Latin (repair C) := by
+  refine ⟨fun a => (true,a),fun b => (false,b),extend C,?_,?_,?_,?_,rows C,columns C,?_⟩
+  · exact fun _ _ e => congrArg Prod.snd e
+  · exact fun _ _ e => congrArg Prod.snd e
+  · simp
+  · rintro ⟨b,x⟩
+    cases b <;> simp
+  · simp [repair,report]
+
+end Prolong
+
+
+namespace Prolong
+open Pinned
+variable {m : ℕ}
+
+theorem report_cell {f : Idx m → Idx m} (h : Function.Bijective f)
+    (x : Space m) : (fiber (report f) (report f x)).card = 2 := by
+  obtain ⟨a,ha⟩ := h.2 (report f x)
+  have e : fiber (report f) (report f x) = {(false,report f x),(true,a)} := by
+    ext z
+    rw [fiber_rule]
+    rcases z with ⟨b,t⟩
+    cases b
+    · simp [report]
+    · change f t = report f x ↔ _
+      rw [← ha,h.1.eq_iff]
+      simp
+  rw [e]
+  simp
+
+private theorem switch_cost {f : Idx m → Idx m} (hf : Function.Bijective f)
+    (i : Fin m) :
+    rowCost (report f) (report (f ∘ Equiv.swap none (some i))) ≤ 8 := by
+  let s : Equiv.Perm (Idx m) := Equiv.swap none (some i)
+  let g := f ∘ s
+  have hg : Function.Bijective g := hf.comp s.bijective
+  let v := fun b : Bool => if b then Equiv.refl (Idx m) else Equiv.ofBijective f hf
+  have hu (b : Bool) (a : Idx m) :
+      (changed (report f) (report g) (b,v b a)).card ≤
+        (if a = none then 2 else 0) + (if a = some i then 2 else 0) := by
+    rw [mismatch _ _ _ (report_cell hf _) (report_cell hg _)]
+    by_cases ha : a = none
+    · rw [ite_eq_left ha]; split_ifs <;> omega
+    by_cases hb : a = some i
+    · rw [ite_eq_left hb]; split_ifs <;> omega
+    have eq (y : Space m) : report f y = report f (b,v b a) ↔
+        report g y = report g (b,v b a) := by
+      have fixed : s a = a := Equiv.swap_apply_of_ne_of_ne ha hb
+      have e (t) : f (s t) = f a ↔ f t = f a := by
+        rw [hf.1.eq_iff,hf.1.eq_iff]
+        exact (congrArg (fun u => s t = u) fixed.symm).to_iff.trans s.injective.eq_iff
+      rcases y with ⟨u,t⟩
+      cases b <;> cases u <;> simp [report,v,g,fixed,e]
+    rw [ite_eq_left eq]
+    exact Nat.zero_le _
+  unfold rowCost
+  rw [Fintype.sum_prod_type]
+  have aux (b : Bool) : ∑ a, (changed (report f) (report g) (b,a)).card ≤ 4 := by
+    rw [← Equiv.sum_comp (v b) (fun a => (changed (report f) (report g) (b,a)).card)]
+    refine (sum_le_sum fun a _ => hu b a).trans ?_
+    simp [sum_add_distrib]
+  exact (sum_le_sum (s := univ) fun b _ => aux b).trans (by simp)
+
+theorem repair_bound (C : Core m) (F : Idx m → Space m → Idx m)
+    (h : ∀ i, F (some i) = report (Option.map (C.L i)))
+    (h0 : ∀ x, (fiber (F none) (F none x)).card = 2) :
+    edits F (repair C) ≤ 6*m+2 := by
+  have hc := latin_repair C
+  have hu (i : Fin m) : rowCost (F (some i)) (repair C (some i)) ≤ 8 := by
+    rw [h]
+    by_cases e : i = C.r
+    · have eq : repair C (some i) = report (Option.map (C.L i)) := by
+        unfold repair
+        congr 1
+        funext a
+        simp [extend,e]
+      rw [eq]
+      simp [rowCost,changed]
+    · have eq : extend C (some i) = swapIn (C.L i) i := by funext a; simp [extend,e]
+      rw [repair,eq]
+      exact switch_cost (mapped _ (C.rows i).1) i
+  have h1 := matching_upper _ _ h0 (hc.cell none)
+  have h2 := sum_le_sum (s := univ) fun i _ => hu i
+  simp only [Space,Idx,Fintype.card_prod,Fintype.card_bool,Fintype.card_option,
+    Fintype.card_fin,sum_const,card_univ,nsmul_eq_mul] at h1 h2
+  unfold edits
+  rw [Fintype.sum_option]
+  omega
+
+end Prolong
+
+#print axioms Prolong.rows
+#print axioms Prolong.transpose_eq
+#print axioms Prolong.columns
+#print axioms Prolong.latin_repair
+#print axioms Prolong.report_cell
+#print axioms Prolong.repair_bound
 #print axioms broken_edge
 #print axioms shared_edge_bound
 #print axioms Pinned.perfect
