@@ -1518,6 +1518,132 @@ theorem boundary_failure :
     simp_rw [fun g => tv_eq g hp hq]
     norm_num [G,Fintype.sum_option,sep,opt]
 
+
+/-! ### Agreement graph edit distance -/
+
+section Edit
+open scoped Classical
+omit [DecidableEq X] [DecidableEq I] [DecidableEq Y]
+
+omit [Fintype I] [Fintype Y] in
+theorem Latin.cell {F : I → X → Y} (h : Latin F) (i : I) (x : X) :
+    (fiber (F i) (F i x)).card = 2 := by
+  obtain ⟨u,v,s,hu,hv,hd,cover,row,_,hit⟩ := h
+  have left (a) : fiber (F i) (F i (u a)) = {u a,v (s i a)} := by
+    ext y
+    simp only [fiber,mem_filter,mem_univ,true_and,mem_insert,mem_singleton]
+    constructor
+    · intro e
+      rcases cover y with ⟨b,rfl⟩|⟨b,rfl⟩
+      · have he := (hit i b (s i a)).mp (e.trans ((hit i a _).mpr rfl))
+        exact Or.inl (congrArg u ((row i).1 he))
+      · exact Or.inr (congrArg v ((hit i a b).mp e.symm).symm)
+    · rintro (rfl|rfl)
+      · rfl
+      · exact ((hit i a _).mpr rfl).symm
+  obtain ⟨a,ha⟩ : ∃ a, F i x = F i (u a) := by
+    rcases cover x with ⟨a,rfl⟩|⟨b,rfl⟩
+    · exact ⟨a,rfl⟩
+    · obtain ⟨a,he⟩ := (row i).2 b
+      exact ⟨a,((hit i a b).mpr he).symm⟩
+  rw [ha,left]
+  simp [hd]
+
+/-- Ordered incidences. Each changed unordered edge contributes twice. -/
+def rowCost {U V : Type*} [DecidableEq U] [DecidableEq V] (f : X → U) (g : X → V) : ℕ :=
+  ∑ x, (univ.filter fun y => ¬ (f y = f x ↔ g y = g x)).card
+
+def edits {U V : Type*} [DecidableEq U] [DecidableEq V] (F : I → X → U) (G : I → X → V) :=
+  (∑ i, rowCost (F i) (G i)) / 2
+
+end Edit
+
+omit [Fintype Y] [Fintype I] [DecidableEq X] [DecidableEq I] in
+theorem constant_cost {F : I → X → Y} (h : Latin F) (i : I) (c : Y) :
+    rowCost (fun _ : X => c) (F i) = Fintype.card X * (Fintype.card X - 2) := by
+  have aux (x : X) :
+      (univ.filter fun y => ¬ (c = c ↔ F i y = F i x)) = univ \ fiber (F i) (F i x) := by
+    ext y
+    simp [fiber]
+  unfold rowCost
+  simp_rw [aux,card_sdiff_of_subset (subset_univ _),h.cell]
+  simp
+
+/-- Delete one cyclic matching as a report and replace it with the indiscrete partition. -/
+def damaged (m : ℕ) (i : Fin (m+1)) (x : Bool × Fin (m+1)) :=
+  if i = Fin.last m then (0 : Fin (m+1)) else cyclicReports (m+1) i x
+
+theorem damaged_price (m : ℕ) [NeZero m] :
+    (price (damaged m) : ℝ) = 1 - 1 / (m : ℝ) := by
+  have e (i : Fin m) : damaged m i.castSucc = cyclicReports (m+1) i.castSucc := by
+    funext x
+    simp [damaged]
+  apply le_antisymm
+  · apply (sharp _ _).mp
+    have h := report_count_bound (fun i : Fin m => damaged m i.castSucc)
+    rw [Fintype.card_fin] at h
+    intro p q hp hq
+    obtain ⟨w,hw,hw'⟩ := h p q hp hq
+    refine ⟨w,hw,?_⟩
+    intro i
+    cases i using Fin.lastCases with
+    | cast j => exact hw' j
+    | last =>
+      have hn : (1 : ℝ) ≤ m := by exact_mod_cast (Nat.one_le_iff_ne_zero.mpr (NeZero.ne m))
+      have he : agreement (damaged m (Fin.last m)) w = 1 := by
+        simp [agreement,damaged,hw.2.1,hp.2]
+      have le : attainable (damaged m (Fin.last m)) p q ≤ 1 :=
+        (sum_le_sum fun z _ => min_le_left (marginal (damaged m (Fin.last m)) p z)
+          (marginal (damaged m (Fin.last m)) q z)).trans_eq (law_marginal _ hp).2
+      rw [gap,he]
+      exact (sub_nonpos.mpr le).trans (sub_nonneg.mpr (one_div_le_one_div_of_le
+        (by norm_num : (0 : ℝ) < 1) hn |>.trans (by norm_num)))
+  · have hg := ((price_iff (damaged m) _).mp le_rfl).2
+    suffices h : 1 - 1 / (Fintype.card (Fin m) : ℝ) ≤ price (damaged m) by simpa using h
+    apply sparse_agreement_bound (damaged m) (fun i : Fin m => i.castSucc)
+      (fun y => (false,y)) (fun y => (true,y)) _ _ _ hg
+    · intro j; rw [e]; exact ⟨Equiv.refl _,fun _ => rfl⟩
+    · intro j; rw [e]; exact ⟨Equiv.addLeft j.castSucc,fun _ => rfl⟩
+    · intro y z i j hi hj
+      rw [e] at hi hj
+      change y = i.castSucc + z at hi
+      change y = j.castSucc + z at hj
+      exact Fin.castSucc_injective m (add_right_cancel (hi.symm.trans hj))
+
+theorem damaged_distance (m : ℕ) [NeZero m] :
+    (∀ G : Fin (m+1) → Bool × Fin (m+1) → Fin (m+1), Latin G →
+      2 * (m+1) * m ≤ edits (damaged m) G) ∧
+    Latin (cyclicReports (m+1)) ∧
+    edits (damaged m) (cyclicReports (m+1)) = 2 * (m+1) * m := by
+  have hm := Nat.pos_of_ne_zero (NeZero.ne m)
+  let : Nontrivial (Fin (m+1)) := Fintype.one_lt_card_iff_nontrivial.mp
+    (by rw [Fintype.card_fin]; omega)
+  have hc := (latin_iff (cyclicReports (m+1)) (by simp)).mp
+    (by simpa using (cyclic_extremal (m+1)).2)
+  have last (G : Fin (m+1) → Bool × Fin (m+1) → Fin (m+1)) (h : Latin G) :
+      rowCost (damaged m (Fin.last m)) (G (Fin.last m)) = 2 * (m+1) * m * 2 := by
+    have e : damaged m (Fin.last m) = fun _ => 0 := by funext x; simp [damaged]
+    rw [e,constant_cost h]
+    simp only [Fintype.card_prod,Fintype.card_bool,Fintype.card_fin]
+    rw [show 2 * (m+1) - 2 = 2*m by omega]
+    ring
+  refine ⟨?_,hc,?_⟩
+  · intro G h
+    have hl := single_le_sum (f := fun i => rowCost (damaged m i) (G i))
+      (fun _ _ => Nat.zero_le _) (mem_univ (Fin.last m))
+    rw [last G h] at hl
+    unfold edits
+    omega
+  · unfold edits
+    rw [sum_eq_single_of_mem (Fin.last m) (mem_univ _),last _ hc]
+    · omega
+    · intro i _ hi
+      simp [rowCost,damaged,hi]
+
+#print axioms Latin.cell
+#print axioms constant_cost
+#print axioms damaged_price
+#print axioms damaged_distance
 #print axioms Trade.latin
 #print axioms Latin.trade
 #print axioms latin_iff
