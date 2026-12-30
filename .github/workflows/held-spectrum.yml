@@ -44,7 +44,7 @@ jobs:
           python3 - "$out/audit.log" <<'PY'
           import re, sys
           log = open(sys.argv[1]).read()
-          for name in ['realizable_iff','spectrum_card','period_client','period_sets','joint_card','joint_realizable_iff','tail_card','mixed_sum','mixed_expect','joint_tail','joint_cdf','longest_return_cdf','mixed_factorization','longest_return_short','skipped_product','skipped_mean','skipped_covariance','laminar_transport']:
+          for name in ['realizable_iff','spectrum_card','period_client','period_sets','joint_card','joint_realizable_iff','tail_card','mixed_sum','mixed_expect','joint_tail','joint_cdf','longest_return_cdf','mixed_factorization','longest_return_short','skipped_product','skipped_mean','skipped_covariance','laminar_transport','variation_report','lossless_iff','lossless_alphabet']:
               match = re.search(r"'Equiv\.Perm\." + name + r"' depends on axioms:\s*\[([^\]]*)\]", log)
               if not match or set(re.split(r',\s*', match[1].strip())) - {'propext','Classical.choice','Quot.sound'}:
                   sys.exit('Missing or unapproved axiom report for ' + name)
@@ -56,7 +56,7 @@ jobs:
           out="$RUNNER_TEMP/held"
           bin="$(lean --print-prefix)/bin"
           export LEAN_PATH="$out:$(lake env printenv LEAN_PATH)"
-          "$bin/leanexport" Spectrum -- Equiv.Perm.{realizable_iff,spectrum_card,period_client,period_sets,joint_card,joint_realizable_iff,tail_card,mixed_sum,mixed_expect,joint_tail,joint_cdf,longest_return_cdf,mixed_factorization,longest_return_short,skipped_product,skipped_mean,skipped_covariance,laminar_transport} > "$out/proof.export"
+          "$bin/leanexport" Spectrum -- Equiv.Perm.{realizable_iff,spectrum_card,period_client,period_sets,joint_card,joint_realizable_iff,tail_card,mixed_sum,mixed_expect,joint_tail,joint_cdf,longest_return_cdf,mixed_factorization,longest_return_short,skipped_product,skipped_mean,skipped_covariance,laminar_transport,variation_report,lossless_iff,lossless_alphabet} > "$out/proof.export"
           test -s "$out/proof.export"
           sha256sum Spectrum.lean "$out/proof.export"
           cd "$out"
